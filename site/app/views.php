@@ -31,6 +31,9 @@ S; }
 function page(string $title, string $main, array $o = []): void {
     $admin = isset($o['menu']); $u = user(); $site = setting('site_name'); $style = setting('header_style');
     $theme = setting('theme'); $q = get('q');
+    $withSide = !$admin && ($o['side'] ?? true); $side = $withSide ? sidebar() : '';
+    $nonce = $GLOBALS['pageNonce'] ?? ''; $ns = $nonce !== '' ? ' nonce="' . $nonce . '"' : ''; // set when a widget needs outside scripts
+    if ($nonce !== '') header('Content-Security-Policy: ' . nonce_policy($nonce));
     header('Content-Type: text/html; charset=utf-8');
     $flash = $_SESSION['flash'] ?? []; unset($_SESSION['flash']);
     $desc = $o['desc'] ?? (setting('description') ?: setting('tagline'));
@@ -46,7 +49,8 @@ function page(string $title, string $main, array $o = []): void {
 <?php endif; if (on('feed_on')): ?><link rel="alternate" type="application/rss+xml" title="<?= e($site) ?>" href="<?= e(url('/feed.xml')) ?>">
 <?php endif ?>
 <link rel="stylesheet" href="<?= e(asset('style.css')) ?>">
-<?php if ($admin): ?><link rel="stylesheet" href="<?= e(asset('admin.css')) ?>">
+<?php if ($admin || $withSide): ?><link rel="stylesheet" href="<?= e(asset('widgets.css')) ?>">
+<?php endif; if ($admin): ?><link rel="stylesheet" href="<?= e(asset('admin.css')) ?>">
 <?php endif ?>
 </head>
 <body data-base="<?= e(base()) ?>" data-csrf="<?= csrf() ?>">
@@ -67,30 +71,23 @@ function page(string $title, string $main, array $o = []): void {
 <?php endif ?>
 </div>
 <?php if ($admin): ?><div id="cols" class="cp"><aside id="cpmenu"><?= $o['menu'] ?></aside><main><?= $main ?></main></div>
-<?php elseif ($o['side'] ?? true): ?><div id="cols"><main><?= $main ?></main><aside><?= sidebar() ?></aside></div>
+<?php elseif ($withSide): ?><div id="cols"><main><?= $main ?></main><aside><?= $side ?></aside></div>
 <?php else: ?><main><?= $main ?></main>
 <?php endif;
-    if (!$admin && ($o['side'] ?? true) && on('show_online')) echo online_box();
+    if ($withSide && on('show_online')) echo online_box();
     $off = (new DateTime('now', tz()))->format('P'); ?>
 <footer><span>All times are GMT <?= e(ltrim(str_replace(':00', '', $off), '+') === '00' ? '' : preg_replace('/^([+-])0?/', '$1', str_replace(':00', '', $off))) ?>. The time now is <?= e(fmt(now(), setting('time_format'))) ?>.</span><span><?= e(setting('footer_text')) ?></span><span><a href="<?= e(url('/posts')) ?>">Archive</a> - <?php if (on('feed_on')): ?><a href="<?= e(url('/feed.xml')) ?>">RSS</a> - <?php endif ?><a href="#top">Top</a></span></footer>
 </div>
-<?php if (str_contains($main, '<pre') || !empty($o['hl'])): ?><script src="<?= e(asset('hljs/highlight.min.js')) ?>"></script>
-<?php endif ?><script src="<?= e(asset('site.js')) ?>"></script>
-<?php foreach ($o['js'] ?? [] as $j): ?><script src="<?= e(asset($j)) ?>"></script>
+<?php if (str_contains($main, '<pre') || !empty($o['hl'])): ?><script<?= $ns ?> src="<?= e(asset('hljs/highlight.min.js')) ?>"></script>
+<?php endif ?><script<?= $ns ?> src="<?= e(asset('site.js')) ?>"></script>
+<?php if (str_contains($side . $main, 'class="wf"')): ?><script<?= $ns ?> src="<?= e(asset('widgets.js')) ?>"></script>
+<?php endif ?>
+<?php foreach ($o['js'] ?? [] as $j): ?><script<?= $ns ?> src="<?= e(asset($j)) ?>"></script>
 <?php endforeach ?>
 </body></html><?php
 }
 
 /* ---- Sidebar ---- */
-function sidebar(): string {
-    $h = '';
-    foreach (array_filter(explode(',', setting('sidebar'))) as $b) $h .= match ($b) {
-        'about' => side_about(), 'cats' => side_cats(), 'recent' => side_recent(), 'poll' => side_poll(), 'cal' => side_cal(), 'tags' => side_tags(),
-        'links' => ($l = pairs(setting('links'))) ? box('Links', '<ul class="rows">' . implode('', array_map(fn($x) => '<li class="a1"><a href="' . e(safe_link($x[1])) . '">' . e($x[0]) . '</a></li>', $l)) . '</ul>', 'links') : '',
-        'custom' => setting('custom_html') !== '' ? box(setting('custom_title') ?: 'Notes', '<div class="a1">' . setting('custom_html') . '</div>', 'custom') : '',
-        default => '' };
-    return $h;
-}
 function side_about(): string {
     $o = owner();
     return box('About', '<div class="a1 about">' . avatar_user($o) . '<div><b>' . e($o['display_name']) . '</b>' . ($o['location'] !== '' ? '<br><span class="dim">' . e($o['location']) . '</span>' : '') . '</div>' . ($o['bio'] ? '<p>' . nl2br(e($o['bio'])) . '</p>' : '') . '</div>', 'about');

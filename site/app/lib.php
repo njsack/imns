@@ -2,7 +2,7 @@
 declare(strict_types=1);
 /* Core helpers: database, settings, sessions, URLs, dates. */
 
-const IMNS_VERSION = '1.1.0';
+const IMNS_VERSION = '1.2.0';
 define('ROOT', dirname(__DIR__));
 define('CONFIG_FILE', ROOT . '/config.php');
 define('UPLOADS', ROOT . '/public/uploads');
@@ -72,7 +72,7 @@ function slugify(string $s): string {
 function unique_slug(string $table, string $want, int $id = 0): string {
     $s = $base = slugify($want);
     // Pages live at the top level, so they must not take the name of a built-in address.
-    $taken = fn($s) => $table === 'posts' && in_array($s, ['admin', 'assets', 'uploads', 'post', 'posts', 'page', 'category', 'tag', 'comment', 'vote', 'index'], true);
+    $taken = fn($s) => $table === 'posts' && in_array($s, ['admin', 'assets', 'uploads', 'post', 'posts', 'page', 'category', 'tag', 'widget', 'comment', 'vote', 'index'], true);
     for ($i = 2; $taken($s) || val("SELECT 1 FROM $table WHERE slug=? AND id<>?", [$s, $id]); $i++) $s = "$base-$i";
     return $s;
 }

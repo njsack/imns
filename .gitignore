@@ -1,9 +1,9 @@
 site/config.php
 site/public/uploads/*
 !site/public/uploads/.htaccess
-secrets/
-uploads/
-backups/
+/secrets/
+/uploads/
+/backups/
 .env
 *.zip
 *.log

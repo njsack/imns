@@ -1,0 +1,8 @@
+[Unit]
+Description=Back up the IMNS blog
+Requires=docker.service
+After=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/home/nick/docker/imns/backup.sh

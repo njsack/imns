@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 /* Every option on the settings pages. Add one here and it gets a form field, a default and storage.
-   Format: key => [type, label, default, help, extra]. Types: text number bool select area secret order banner zone */
+   Format: key => [type, label, default, help, extra]. Types: text number bool select area secret banner zone */
 function setting_groups(): array {
     $show = ['none' => 'None', 'question' => 'Question and answer', 'image' => 'Image with letters', 'turnstile' => 'Cloudflare Turnstile', 'hcaptcha' => 'hCaptcha', 'recaptcha' => 'Google reCAPTCHA v2 (checkbox)'];
     return [
@@ -28,10 +28,6 @@ function setting_groups(): array {
         'home_comments' => ['bool', 'Show comments under the newest entry on the front page', '1', ''],
         'list_size' => ['number', 'Posts per page in the post list', '10', ''],
         'hot_replies' => ['number', 'Replies for an orange "hot" folder', '15', ''],
-        'sidebar' => ['order', 'Sidebar boxes', 'about,cats,recent,poll,cal,tags', 'Boxes appear from the lowest number to the highest. Use 0 to hide one.', ['about' => 'About', 'cats' => 'Categories', 'recent' => 'Recent comments', 'poll' => 'Poll', 'cal' => 'Calendar', 'tags' => 'Tags', 'links' => 'Links', 'custom' => 'Custom box']],
-        'links' => ['area', 'Links box', "Arch Wiki | https://wiki.archlinux.org/\nPHP manual | https://www.php.net/manual/en/", 'One per line: Label | https://address'],
-        'custom_title' => ['text', 'Custom box title', '', ''],
-        'custom_html' => ['area', 'Custom box HTML', '', 'Shown as is. Scripts are blocked by the security policy.'],
         'show_online' => ['bool', 'Show the "What\'s going on?" box', '1', ''],
         'footer_text' => ['text', 'Footer text', '', 'For example a copyright line.'],
     ]],

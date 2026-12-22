@@ -1,0 +1,14 @@
+name: imns-dev
+
+services:
+  db:
+    image: docker.io/library/mariadb:11.4
+    environment:
+      MARIADB_DATABASE: imns
+      MARIADB_USER: imns
+      MARIADB_PASSWORD: devpassword
+      MARIADB_RANDOM_ROOT_PASSWORD: "1"
+    ports:
+      - 127.0.0.1:3307:3306
+    tmpfs:
+      - /var/lib/mysql

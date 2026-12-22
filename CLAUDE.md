@@ -1,0 +1,64 @@
+# IMNS
+
+A personal blog about code and Linux administration that looks like an early-2000s bulletin board. Plain PHP 8.3 and MariaDB, no Composer, no build step. Live at https://imns.dev.
+
+## Layout
+
+- `site/` is the application. `site/public/` is the only web root; `site/public/index.php` receives every request.
+- `site/app/boot.php` sets headers and routes to `public.php` (readers) or `admin.php` (control panel).
+- `site/app/`: `lib.php` helpers, `views.php` page frame and built-in boxes, `content.php` HTML clean-up and BB codes, `widgets.php` sidebar, `history.php` versions and redirects, `twofactor.php`, `captcha.php`, `settings.php` option definitions, `migrate.php` database changes, `install.php` and `seed.php` first run.
+- `site/public/assets/`: `style.css` (colors are variables at the top), `admin.css`, `widgets.css`, `site.js`, `admin.js`, `editor.js`. `hljs/` and `qrcode.js` are third party: do not edit.
+- `compose.yaml`, `php/`, `setup.sh`, `backup.sh`, `systemd/`, `deploy/` run it in Docker. See `docs/docker.md`.
+
+## Run it locally
+
+```bash
+docker compose -f compose.dev.yaml up -d
+cp site/config.sample.php site/config.php   # db_host 127.0.0.1, db_port 3307, db_pass devpassword, any long app_key
+cd site && PHP_CLI_SERVER_WORKERS=4 php -S localhost:8080 -t public public/index.php
+```
+
+Open http://localhost:8080 and create an account. `'debug' => true` shows errors in the browser. `'github_api' => 'http://127.0.0.1:...'` points the GitHub widget at a stand-in. Needs pdo_mysql, mbstring, dom, fileinfo, openssl, gd and intl.
+
+There are no automated tests yet. Until there are, run `php -l` on changed files and try the change in a browser, logged in and logged out, at desktop width and at 375 px.
+
+## Rules
+
+- Escape all output with `e()`. Build links with `url()`, `post_url()` or `safe_link()`.
+- Query only through `q()`, `row()`, `rows()`, `val()`, `insert()`, `update()` with placeholders. Sort columns and limits come from fixed lists or integer casts.
+- Every form includes `csrf_field()`; `boot.php` checks it on every POST.
+- No inline scripts or `on...` attributes: the Content Security Policy blocks them. Only a Custom HTML widget in "full access" mode relaxes it, and never for a logged-in user.
+- Readers' content is plain text plus BB codes and is escaped first. Post HTML goes through `clean_html()`.
+- `live()` decides what readers may see. It leaves out pages unless told otherwise.
+- Dates are stored in UTC and shown with `fmt()`, `day()` or `when()`.
+- The app cannot write to its own code in production. Only `public/uploads` is writable.
+- PHP in production has no `exec`, `proc_open`, `putenv` or mail program, and `open_basedir` is on.
+- New option: add a line to `settings.php`. It gets a field, a default and storage.
+- Database change: raise `DB_VERSION` and add a step to `migrate.php` that is safe to run twice. `schema.sql` stays as of 1.0.
+- Raise `IMNS_VERSION` in `lib.php` for each release and tag it `vX.Y.Z`.
+
+## Style
+
+- Interface text is plain and short, in sentence case, and says what to do next.
+- New screens reuse `box()`, `form()`, `field()` and the classes `.cat`, `.head`, `.a1`, `.a2`, `.btn`.
+- Everything has to work in light, dark and all four color schemes. Use the CSS variables.
+
+## Known issues
+
+- Uploaded photos and banners keep their EXIF data, including location. Avatars are re-encoded.
+- The `{option}` check for custom BB codes in `apply_tags()` can be dodged with a tab inside `javascript:`. Nothing uses it in a link today and the CSP blocks it. Use `safe_url()` instead.
+- "Hold the first comment" can be skipped by using the email of someone already approved.
+- `admin.php` is large and many lines are very long.
+
+## Direction
+
+1. Automated tests: login and two-factor, comments and moderation, uploads, redirects, offline mode, widgets.
+2. Namespaces, one class per file, PSR-4 and PSR-12, separate templates.
+3. Classes for posts, comments, users, polls and settings. Small helpers stay functions.
+4. Plugin hooks, with a control panel page to turn plugins on and off. Plugins are installed by copying a folder to the server, never uploaded.
+
+Docker and Caddy settings should not need to change for any of this.
+
+## Deploy
+
+On the server, with this repository cloned outside `~/docker/imns`: `git pull && ./deploy.sh`. It lists what will change, backs up the code and database, and prints how to go back. It does not touch `compose.yaml`, `php/` or `site/config.php`.

@@ -20,4 +20,11 @@ if(me&&bar){
   let n=me.children.length;
   all('[data-addlink]',b=>b.onclick=()=>{const r=me.lastElementChild.cloneNode(true);r.classList.remove('gone');r.querySelectorAll('p').forEach(x=>x.remove());r.querySelectorAll('input').forEach(i=>{i.name=i.name.replace(/\d+/,n);i.type=='checkbox'?i.checked=false:i.value=''});n++;me.append(r);number();inp(r,'label').placeholder='New link';inp(r,'label').focus()});
 }
+/* Sidebar page: reorder rows. The numbers are what gets saved. */
+const wo=document.getElementById('worder');
+if(wo){
+  const p=r=>r.querySelector('[name$="[pos]"]'),num=()=>[...wo.children].forEach((r,i)=>p(r).value=i+1);
+  wo.addEventListener('click',e=>{const b=e.target.closest('[data-up],[data-down]');if(!b)return;const r=b.closest('.wrow');if('up' in b.dataset)r.previousElementSibling?.before(r);else r.nextElementSibling?.after(r);num();b.focus()});
+  wo.addEventListener('change',e=>{const r=e.target.closest('.wrow');if('on' in e.target.dataset)r.classList.toggle('gone',!e.target.checked);else{[...wo.children].sort((a,b)=>p(a).value-p(b).value).forEach(x=>wo.append(x));num()}});
+}
 }

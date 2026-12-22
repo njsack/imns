@@ -16,6 +16,7 @@ function admin_route(string $p, string $method): void {
         $p === 'posts' => posts_page(), $a === 'posts' && ($b === 'new' || ctype_digit($b)) => post_edit((int)$b, $w, 'post'),
         $p === 'pages' => pages_page(), $a === 'pages' && ($b === 'new' || ctype_digit($b)) => post_edit((int)$b, $w, 'page'),
         (bool)preg_match('~^(?:posts|pages)/(\d+)/history$~', $p, $m) => history_page((int)$m[1], $w),
+        $p === 'widgets' => widgets_page($w), $a === 'widgets' && ($b === 'new' || ctype_digit($b)) => widget_edit((int)$b, $w),
         $p === 'redirects' => redirects_page($w), $p === 'security' => security_page($w),
         $p === 'preview' && $w => json_out(['html' => render_post(clean_html(post('body')))]), $p === 'upload' && $w => editor_upload(),
         $p === 'categories' => categories_page($w), $p === 'comments' => comments_page($w), $a === 'comments' && ctype_digit($b) => comment_edit((int)$b, $w),
@@ -29,7 +30,7 @@ function cp(string $title, string $main, array $o = []): void {
     $pend = (int)val("SELECT COUNT(*) FROM comments WHERE status='pending'");
     $menu = ['Content' => ['' => 'Dashboard', 'posts/new' => 'Write a post', 'posts' => 'Posts', 'pages' => 'Pages', 'categories' => 'Categories', 'media' => 'Images', 'polls' => 'Polls'],
         'Community' => ['comments' => 'Comments' . ($pend ? " ($pend)" : ''), 'settings/comments' => 'Comment options', 'settings/captcha' => 'Captcha'],
-        'Site options' => ['settings/general' => 'General', 'menu' => 'Menu bar', 'settings/layout' => 'Layout and style', 'settings/feeds' => 'Feed and search engines', 'redirects' => 'Redirects', 'bbcodes' => 'BB codes'],
+        'Site options' => ['settings/general' => 'General', 'menu' => 'Menu bar', 'widgets' => 'Sidebar', 'settings/layout' => 'Layout and style', 'settings/feeds' => 'Feed and search engines', 'redirects' => 'Redirects', 'bbcodes' => 'BB codes'],
         'You' => ['profile' => 'Profile and avatar', 'security' => 'Two-factor login']];
     $here = trim(substr($GLOBALS['path'], 6), '/'); if ($here === 'settings') $here = 'settings/general';
     $best = $here; if (!in_array($here, array_merge(...array_map('array_keys', array_values($menu))), true)) $best = explode('/', $here)[0];
@@ -121,7 +122,6 @@ function settings_page(string $g, bool $save): void {
             elseif ($type === 'select' && !isset($f[4][$v])) continue;
             elseif ($type === 'zone' && !in_array($v, DateTimeZone::listIdentifiers(), true)) { $err[] = 'Pick a time zone from the list.'; continue; }
             elseif ($type === 'secret' && $v === '') continue;
-            elseif ($type === 'order') { $o = []; foreach ($f[4] as $b => $_) if (($n = (int)post("{$k}_$b")) > 0) $o[$b] = $n; asort($o); $v = implode(',', array_keys($o)); }
             elseif ($type === 'banner') {
                 if (post($k . '_clear') === '1') { if (setting($k)) @unlink(UPLOADS . '/' . basename(setting($k))); $new[$k] = ''; }
                 if (($_FILES[$k]['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE) { $r = check_image($_FILES[$k], 5 << 20); if (is_string($r)) $err[] = $r; else { $n = 'banner-' . bin2hex(random_bytes(6)) . ".$r[1]"; if (move_uploaded_file($r[0], UPLOADS . "/$n")) { if (setting($k)) @unlink(UPLOADS . '/' . basename(setting($k))); $new[$k] = $n; } else $err[] = 'The banner could not be saved. Check that public/uploads is writable.'; } }
@@ -143,7 +143,6 @@ function settings_page(string $g, bool $save): void {
             'text' => text_in($k, $v), 'area' => area_in($k, $v, $k === 'nav_menu' ? 7 : 4), 'bool' => bool_in($k, $v === '1'), 'select' => select_in($k, $v, $f[4]),
             'number' => text_in($k, $v, 'type="number" min="0" class="num"'), 'secret' => text_in($k, '', 'type="password" autocomplete="off" placeholder="' . ($v !== '' ? 'Saved' : 'Not set') . '"'),
             'zone' => select_in($k, $v, array_combine(DateTimeZone::listIdentifiers(), array_map(fn($z) => str_replace('_', ' ', $z), DateTimeZone::listIdentifiers()))) . '<p class="s dim">Local time now: ' . e(when(now())) . '</p>',
-            'order' => (function () use ($k, $v, $f) { $o = array_flip(explode(',', $v)); $h = '<div class="ord" id="f_' . $k . '">'; foreach ($f[4] as $b => $l) $h .= '<label><input class="num" type="number" min="0" max="99" name="' . $k . '_' . $b . '" value="' . (isset($o[$b]) ? $o[$b] + 1 : 0) . '"> ' . e($l) . '</label>'; return $h . '</div>'; })(),
             'banner' => ($v ? '<img class="ban" src="' . e(url("/uploads/$v")) . '" alt="Current banner"><label class="yn"><input type="checkbox" name="' . $k . '_clear" value="1"> Remove it</label><br>' : '') . '<input id="f_' . $k . '" type="file" name="' . $k . '" accept="image/*">' };
         $h .= field($k, $label, $in, $help);
     }
@@ -312,7 +311,8 @@ function menu_page(bool $w): void {
         if (!$items) $err[] = 'Keep at least one link.';
         if (!$err) { save_setting('nav_menu', implode("\n", array_map(fn($i) => "$i[0] | $i[1]" . ($i[2] ? ' | new' : ''), $items))); flash('Menu bar saved.'); redirect(url('/admin/menu')); }
     }
-    $boxes = setting_groups()['layout'][1]['sidebar'][4]; $shown = array_merge(explode(',', setting('sidebar')), on('show_online') ? ['online'] : []);
+    $boxes = []; $shown = on('show_online') ? ['online'] : [];
+    foreach (rows('SELECT * FROM widgets ORDER BY position, id') as $x) { $boxes[widget_anchor($x)] = widget_name($x); if ($x['enabled']) $shown[] = widget_anchor($x); }
     $goto = ['/' => 'Front page', '/posts' => 'All posts'] + (on('feed_on') ? ['/feed.xml' => 'RSS feed'] : []);
     foreach (rows('SELECT name, slug FROM categories ORDER BY position, name') as $c) $goto['/category/' . $c['slug']] = 'Category: ' . $c['name'];
     foreach ($boxes + ['online' => "What's going on?"] as $k => $l) if (in_array($k, $shown, true)) $goto["#$k"] = "Box: $l";
@@ -323,7 +323,7 @@ function menu_page(bool $w): void {
         $lost = $m[1] !== '' && $m[1][0] === '#' && isset(($boxes + ['online' => 1])[substr($m[1], 1)]) && !in_array(substr($m[1], 1), $shown, true);
         return '<div class="a1 mrow"><input class="num" type="number" min="0" name="' . $n . '[pos]" value="' . ($i + 1) . '" aria-label="Order of ' . $who . '"><span class="mv"><button type="button" class="btn" data-mv="-1" aria-label="Move ' . $who . ' up">&#9650;</button><button type="button" class="btn" data-mv="1" aria-label="Move ' . $who . ' down">&#9660;</button></span>'
             . '<label>Name<input name="' . $n . '[label]" maxlength="40" value="' . e($m[0]) . '"' . ($m[0] === '' ? ' placeholder="New link"' : '') . '></label><label>Link<input name="' . $n . '[link]" maxlength="300" list="goto" autocapitalize="off" value="' . e($m[1]) . '" placeholder="/posts or https://..."></label>'
-            . '<span class="mc"><label class="yn"><input type="checkbox" name="' . $n . '[new]" value="1"' . ($m[2] ? ' checked' : '') . '> New tab</label><label class="yn"><input type="checkbox" name="' . $n . '[del]" value="1"> Delete</label></span>' . ($lost ? '<p class="s err">That sidebar box is hidden, so this link goes nowhere. Turn it on under Layout and style.</p>' : '') . '</div>';
+            . '<span class="mc"><label class="yn"><input type="checkbox" name="' . $n . '[new]" value="1"' . ($m[2] ? ' checked' : '') . '> New tab</label><label class="yn"><input type="checkbox" name="' . $n . '[del]" value="1"> Delete</label></span>' . ($lost ? '<p class="s err">That sidebar box is hidden, so this link goes nowhere. Turn it on under Sidebar.</p>' : '') . '</div>';
     };
     $h = ''; foreach ($items as $i => $m) $h .= $line($i, $m);
     $h .= $line(count($items), ['', '', false]);

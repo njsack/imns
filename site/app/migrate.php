@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 /* Database changes since 1.0. boot.php runs the missing ones by itself after an update; each step can safely run twice. */
-const DB_VERSION = 2;
+const DB_VERSION = 3;
 function has_column(string $t, string $c): bool { return (bool)val('SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name=? AND column_name=?', [$t, $c]); }
 function migrate(): void {
     if (!val("SELECT GET_LOCK('imns_migrate', 30)")) throw new RuntimeException('Another upgrade is running.');
@@ -18,6 +18,26 @@ function migrate(): void {
         db()->exec("CREATE TABLE IF NOT EXISTS redirects (
             id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY, path VARCHAR(190) NOT NULL UNIQUE, post_id INT UNSIGNED NULL, target VARCHAR(500) NOT NULL DEFAULT '',
             hits INT UNSIGNED NOT NULL DEFAULT 0, created_at DATETIME NOT NULL, FOREIGN KEY (post_id) REFERENCES posts(id) ON DELETE CASCADE) $end");
+    }
+    if ($from < 3) { // 1.2: sidebar widgets
+        db()->exec("CREATE TABLE IF NOT EXISTS widgets (
+            id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY, type VARCHAR(20) NOT NULL, title VARCHAR(80) NOT NULL DEFAULT '', config MEDIUMTEXT NOT NULL,
+            enabled TINYINT(1) NOT NULL DEFAULT 1, position INT NOT NULL DEFAULT 0, cache MEDIUMTEXT NULL, refresh_after DATETIME NOT NULL
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+        if (!val('SELECT COUNT(*) FROM widgets')) {
+            $raw = fn($k) => val('SELECT value FROM settings WHERE name=?', [$k]); $order = $raw('sidebar'); $order = $order === false ? 'about,cats,recent,poll,cal,tags' : (string)$order;
+            $on = array_values(array_filter(explode(',', $order))); $pos = 0; $moved = [];
+            foreach (array_unique([...$on, ...array_keys(BUILTIN_WIDGETS), 'links', 'custom']) as $k) {
+                $d = ['type' => $k, 'config' => '{}', 'enabled' => (int)in_array($k, $on, true), 'position' => ++$pos, 'refresh_after' => now()];
+                // The old Links and Custom boxes become widgets you can edit, if they were ever used.
+                if ($k === 'links') { if (!$d['enabled'] && $raw('links') === false) continue; $d['config'] = json_encode(['links' => $raw('links') === false ? "Arch Wiki | https://wiki.archlinux.org/\nPHP manual | https://www.php.net/manual/en/" : $raw('links')]); }
+                elseif ($k === 'custom') { if ((string)$raw('custom_html') === '') continue; $d = ['type' => 'html', 'title' => cut((string)$raw('custom_title') ?: 'Notes', 80), 'config' => json_encode(['code' => (string)$raw('custom_html')])] + $d; }
+                elseif (!isset(BUILTIN_WIDGETS[$k])) continue;
+                $id = insert('widgets', $d); if ($k === 'links' || $k === 'custom') $moved["#$k"] = "#w$id";
+            }
+            if ($moved) save_nav(array_map(fn($i) => isset($moved[$i[1]]) ? [$i[0], $moved[$i[1]], $i[2]] : $i, nav_items()));
+        }
+        q("DELETE FROM settings WHERE name IN ('sidebar','links','custom_title','custom_html')");
     }
     save_setting('db_version', (string)DB_VERSION);
     q("SELECT RELEASE_LOCK('imns_migrate')")->fetchAll();

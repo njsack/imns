@@ -1,0 +1,107 @@
+# IMNS
+
+A small blog with a classic bulletin board look. Plain PHP and MySQL, no Composer, no build step.
+
+**Needs:** PHP 8.1+ with pdo_mysql, mbstring, dom, fileinfo, openssl and gd (intl helps with accented titles). MySQL 8 or MariaDB 10.4+. nginx or Apache.
+
+Run it in Docker with [docs/docker.md](docs/docker.md), or directly on a server as below. To work on the code, start with [CLAUDE.md](CLAUDE.md).
+
+## Install
+
+On Debian or Ubuntu:
+
+```bash
+sudo apt install php-fpm php-mysql php-mbstring php-xml php-gd php-intl
+sudo mkdir -p /var/www/imns && sudo unzip imns.zip -d /var/www      # creates /var/www/imns
+sudo chown -R root:www-data /var/www/imns
+sudo find /var/www/imns -type d -exec chmod 750 {} + && sudo find /var/www/imns -type f -exec chmod 640 {} +
+sudo chown www-data: /var/www/imns/public/uploads && sudo chmod 755 /var/www/imns/public/uploads
+```
+
+Create the database:
+
+```sql
+CREATE DATABASE imns CHARACTER SET utf8mb4;
+CREATE USER 'imns'@'localhost' IDENTIFIED BY 'a-long-password';
+GRANT ALL ON imns.* TO 'imns'@'localhost';
+```
+
+1. Copy `site/server/nginx.conf` or `site/server/apache.conf`, change the domain, and reload the web server. The web root must be the `public` folder, never the folder above it.
+2. Turn on HTTPS.
+3. Open the site **right away**. Until you create the account, anyone who finds the address can run the installer.
+4. With the permissions above the web server can't write `config.php`, so the installer shows you the content. Save it as `/var/www/imns/config.php`, then: `sudo chown root:www-data config.php && sudo chmod 640 config.php`.
+
+The control panel is at `/admin`.
+
+### Uploads over 2 MB
+
+PHP's default limit is 2 MB. In php.ini set `upload_max_filesize = 10M` and `post_max_size = 12M`, then restart php-fpm.
+
+### Try it on your own machine
+
+```bash
+php -S localhost:8080 -t public public/index.php
+```
+
+## Writing
+
+| In the editor | Result |
+|---|---|
+| Code button, or `[code=bash]...[/code]` | Highlighted code block with a Copy button |
+| `[note]...[/note]`, `[warning]...[/warning]` | Boxes |
+| `[spoiler=the output]...[/spoiler]` | Click to open |
+| `[kbd]Ctrl+C[/kbd]`, `[path]/etc/fstab[/path]` | Key and file path styles |
+| `[man=8]iptables[/man]` | Link to the manual page |
+| `[poll=1]` | The poll with that number |
+| More button | Front page stops here with a "Read the rest" link |
+
+Add your own under Site options > BB codes. To add a highlight language, append its file from highlight.js 11.9.0 to `public/assets/hljs/highlight.min.js` and list it in `LANGS` in `app/content.php`.
+
+## Sidebar widgets
+
+Site options > Sidebar turns boxes on and off, orders them and adds new ones. Scripts in a Custom HTML widget are blocked unless you choose otherwise:
+
+- **Sealed-off frame** suits badges, embeds and most ads. The code cannot reach the blog or its cookies.
+- **Full access** is for Google AdSense, which does not allow frames. Pages showing it use a nonce-based policy, and it never runs while you are logged in.
+
+The GitHub widget calls api.github.com from the server, at most once an hour, and needs no key. GitHub allows 60 such calls an hour from one address; each refresh uses one per project plus one.
+
+## Upkeep
+
+- **Back up:** `mysqldump --single-transaction imns | gzip > imns.sql.gz`, plus `public/uploads` and `config.php`.
+- **Lost your phone:** log in with a recovery code. No codes left either? `sudo -u www-data php bin/disable-2fa.php yourusername`
+- **`app_key` in config.php** encrypts the two-factor secret. Keep it with your backups; if it changes, turn two-factor off with the command above and set it up again.
+- **Two-factor codes rejected?** Check the server clock with `timedatectl`. Codes allow 30 seconds of drift.
+- **Locked out:** `sudo -u www-data php bin/reset-password.php yourusername`
+- **Errors** go to the PHP error log. Failed logins are logged there too, as `IMNS: failed login from <ip>`.
+- **Behind a proxy or Cloudflare:** set up nginx `real_ip` or Apache `mod_remoteip`. Otherwise every visitor shares one address, and comment and login limits hit everyone at once.
+- **Comment emails** use PHP's `mail()`, so the server needs an MTA such as msmtp or Postfix.
+
+## Updating
+
+1. Back up the database first (see Upkeep).
+2. Replace the `app`, `bin` and `public/assets` folders with the new ones. Keep `config.php` and `public/uploads`.
+3. Set the owner and permissions again as in Install, then `sudo systemctl reload php8.3-fpm` (use your version).
+4. Open the site once. Any database changes run by themselves.
+
+The database user needs the `CREATE`, `ALTER`, `INDEX` and `REFERENCES` permissions for step 4. `GRANT ALL ON imns.*` covers them.
+
+## Where things are
+
+```
+public/index.php    every request starts here
+public/assets/      style.css (colors at the top), admin.css, scripts
+app/public.php      reader pages, comments, votes, feed
+app/admin.php       control panel
+app/settings.php    every option; add a line here and it appears in the panel
+app/content.php     HTML clean-up, BB codes, avatars
+app/views.php       page frame, sidebar boxes, header art
+app/captcha.php     captcha types
+app/history.php     versions of posts and pages, redirects
+app/twofactor.php   two-factor login
+app/widgets.php     sidebar widgets
+app/migrate.php     database changes after 1.0
+app/schema.sql      tables as of 1.0 (migrate.php adds the rest)
+```
+
+highlight.js is included under the BSD 3-Clause license (`public/assets/hljs/LICENSE`). qrcode-generator by Kazuhiko Arase is included under the MIT license (notice at the top of `public/assets/qrcode.js`).

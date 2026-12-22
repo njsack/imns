@@ -15,6 +15,7 @@ function public_route(string $path, string $method): void {
         page('Offline', '<div class="box"><div class="cat">Message from the board</div><div class="a1 post"><p>' . nl2br(e(setting('offline_message'))) . '</p></div></div>', ['side' => false]); return;
     }
     if ($method === 'POST') { match ($path) { '/comment' => add_comment(), '/vote' => add_vote(), default => fail(404, 'That page does not exist.') }; return; }
+    if (preg_match('~^/widget/(\d+)$~', $path, $m)) { widget_frame((int)$m[1]); return; }
     if (preg_match('~^/post/([a-z0-9-]+)$~', $path, $m)) { track(); show_post($m[1]); return; }
     if (preg_match('~^/category/([a-z0-9-]+)$~', $path, $m)) { track(); show_list(['cat' => $m[1]]); return; }
     if (preg_match('~^/tag/([a-z0-9-]+)$~', $path, $m)) { track(); show_list(['tag' => $m[1]]); return; }

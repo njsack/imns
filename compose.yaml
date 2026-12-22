@@ -1,0 +1,94 @@
+name: imns
+
+x-common: &common
+  restart: unless-stopped
+  read_only: true
+  cap_drop:
+    - ALL
+  security_opt:
+    - no-new-privileges:true
+  logging:
+    driver: json-file
+    options:
+      max-size: 10m
+      max-file: "3"
+
+services:
+  php:
+    <<: *common
+    build: ./php
+    image: imns-php:local
+    container_name: imns-php
+    user: "82:82"
+    depends_on:
+      db:
+        condition: service_healthy
+    secrets:
+      - app_key
+      - db_password
+    volumes:
+      - ./site:/srv/imns:ro
+      - ./uploads:/srv/imns/public/uploads
+    tmpfs:
+      - /tmp:size=64m,mode=1777,noexec,nosuid,nodev
+      - /sessions:size=16m,uid=82,gid=82,mode=0700,noexec,nosuid,nodev
+    networks:
+      - db
+      - proxy-imns
+    mem_limit: 384m
+    pids_limit: 64
+
+  db:
+    <<: *common
+    image: docker.io/library/mariadb:11.4
+    container_name: imns-db
+    user: "999:999"
+    environment:
+      MARIADB_DATABASE: imns
+      MARIADB_USER: imns
+      MARIADB_PASSWORD_FILE: /run/secrets/db_password
+      MARIADB_ROOT_PASSWORD_FILE: /run/secrets/db_root_password
+      MARIADB_ROOT_HOST: localhost
+      MARIADB_AUTO_UPGRADE: "1"
+    command:
+      - --character-set-server=utf8mb4
+      - --innodb-buffer-pool-size=128M
+      - --max-connections=30
+      - --local-infile=0
+      - --skip-name-resolve
+    secrets:
+      - db_password
+      - db_root_password
+    volumes:
+      - db:/var/lib/mysql
+    tmpfs:
+      - /tmp:size=64m,mode=1777,noexec,nosuid,nodev
+      - /run/mysqld:size=1m,uid=999,gid=999,mode=0755
+    networks:
+      - db
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    stop_grace_period: 1m
+    mem_limit: 512m
+    pids_limit: 200
+
+networks:
+  db:
+    internal: true
+  proxy-imns:
+    external: true
+
+volumes:
+  db:
+
+secrets:
+  app_key:
+    file: ./secrets/app_key
+  db_password:
+    file: ./secrets/db_password
+  db_root_password:
+    file: ./secrets/db_root_password

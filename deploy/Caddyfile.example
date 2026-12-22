@@ -1,0 +1,64 @@
+(common) {
+	log
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		-Server
+		-Via
+	}
+}
+
+(authelia) {
+	forward_auth {args[:]} authelia:9091 {
+		uri /api/authz/forward-auth
+		copy_headers Remote-User Remote-Groups Remote-Email Remote-Name
+	}
+}
+
+www.{$DOMAIN} {
+	import common
+	redir https://{$DOMAIN}{uri} permanent
+}
+
+{$DOMAIN} {
+	import common
+	root * /srv/imns/public
+	encode zstd gzip
+
+	request_body {
+		max_size 12MB
+	}
+
+	route {
+		@panel path /admin /admin/*
+		import authelia @panel
+
+		@hidden path */.*
+		respond @hidden 404
+
+		@notimage {
+			path /uploads/*
+			not path *.jpg *.png *.gif *.webp
+		}
+		respond @notimage 404
+
+		handle /assets/* {
+			header Cache-Control "public, max-age=2592000"
+			file_server
+		}
+
+		handle /uploads/* {
+			header Cache-Control "public, max-age=2592000"
+			header Content-Security-Policy "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'"
+			file_server
+		}
+
+		rewrite * /index.php
+		reverse_proxy imns-php:9000 {
+			transport fastcgi {
+				split .php
+			}
+		}
+	}
+}
