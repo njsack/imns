@@ -1,0 +1,10 @@
+site/config.php
+site/public/uploads/*
+!site/public/uploads/.htaccess
+secrets/
+uploads/
+backups/
+.env
+*.zip
+*.log
+.DS_Store

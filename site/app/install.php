@@ -1,0 +1,53 @@
+<?php
+declare(strict_types=1);
+/* First-run installer. boot.php only loads this while there is no admin account. */
+start_session();
+header('X-Frame-Options: DENY');
+$err = []; $show = ''; $have = (bool)config(); $exists = $have && val("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name='users'");
+$need = array_filter(['pdo_mysql', 'mbstring', 'dom', 'fileinfo', 'gd'], fn($x) => !extension_loaded($x));
+if ($method === 'POST') {
+    if (!hash_equals(csrf(), post('csrf'))) $err[] = 'Your session expired. Try again.';
+    if ($need) $err[] = 'Install the missing PHP extensions first.';
+    if (!$have) {
+        $c = ['db_host' => post('db_host') ?: 'localhost', 'db_port' => (int)post('db_port') ?: 3306, 'db_socket' => '', 'db_name' => post('db_name'), 'db_user' => post('db_user'), 'db_pass' => (string)($_POST['db_pass'] ?? ''), 'app_key' => bin2hex(random_bytes(32)), 'debug' => false];
+        if (!$err) try { connect($c); } catch (PDOException $x) { $err[] = 'Could not connect: ' . $x->getMessage(); }
+        if (!$err) {
+            $php = "<?php\nreturn " . var_export($c, true) . ";\n";
+            if (@file_put_contents(CONFIG_FILE, $php) !== false) { @chmod(CONFIG_FILE, 0640); redirect(url('/')); }
+            $show = $php;
+        }
+    } else {
+        if (mb_strlen((string)($_POST['pass'] ?? '')) < 10) $err[] = 'Use at least 10 characters for the password.';
+        if (($_POST['pass'] ?? '') !== ($_POST['pass2'] ?? '')) $err[] = 'The passwords do not match.';
+        if (post('username') === '' || mb_strlen(post('username')) > 40) $err[] = 'Pick a username of up to 40 characters.';
+        if (!filter_var(post('email'), FILTER_VALIDATE_EMAIL)) $err[] = 'Enter a valid email address.';
+        if (post('site_name') === '') $err[] = 'Give the site a name.';
+        if (!in_array(post('timezone'), DateTimeZone::listIdentifiers(), true)) $err[] = 'Pick a time zone.';
+        if (!$err) {
+            if (!$exists) foreach (array_filter(array_map('trim', explode(";\n", (string)file_get_contents(__DIR__ . '/schema.sql')))) as $sql) db()->exec(rtrim($sql, ';'));
+            foreach (['site_name' => post('site_name'), 'tagline' => post('tagline'), 'timezone' => post('timezone'), 'admin_email' => post('email'), 'site_url' => rtrim(post('site_url'), '/')] as $k => $v) save_setting($k, $v);
+            require __DIR__ . '/seed.php';
+            db()->beginTransaction();
+            $id = insert('users', ['username' => post('username'), 'display_name' => post('display_name') ?: post('username'), 'email' => post('email'), 'password' => password_hash($_POST['pass'], PASSWORD_DEFAULT), 'signature' => '', 'bio' => 'Notes on writing code and keeping Linux servers running.', 'created_at' => now()]);
+            seed_basics(); if (post('sample') === '1') seed_sample($id);
+            db()->commit();
+            log_in(row('SELECT * FROM users WHERE id=?', [$id]));
+            flash('IMNS is installed. Start with your profile, or write a post.'); redirect(url('/admin'));
+        }
+    }
+}
+$csrf = csrf_field(); $v = fn($k, $d = '') => e($_POST[$k] ?? $d);
+$f = fn($k, $l, $d = '', $x = 'required', $help = '') => '<div class="f"><div class="a2"><label for="' . $k . '"><b>' . $l . '</b></label>' . ($help ? "<p class=\"s dim\">$help</p>" : '') . '</div><div class="a1"><input id="' . $k . '" name="' . $k . '" value="' . (str_contains($x, 'password') ? '' : $v($k, $d)) . "\" $x></div></div>";
+header('Content-Type: text/html; charset=utf-8');
+$css = fn($n) => e(asset($n));
+?><!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Install IMNS</title><link rel="stylesheet" href="<?= $css('style.css') ?>"><link rel="stylesheet" href="<?= $css('admin.css') ?>"></head><body><div id="page" style="max-width:820px">
+<header id="top"><?= header_art() ?><a href="<?= e(url('/')) ?>">IMNS</a><p>Installer</p></header><div style="height:12px"></div>
+<?php if ($need): ?><div class="box msg warn"><div class="a1">Missing PHP extensions: <?= e(implode(', ', $need)) ?>. Install them and reload this page.</div></div><?php endif ?>
+<?php if ($err): ?><div class="box msg warn" role="alert"><div class="a1"><?= implode('<br>', array_map('e', $err)) ?></div></div><?php endif ?>
+<?php if ($show): ?><div class="box"><div class="cat">Save this as config.php</div><div class="a1 post"><p>The database connection works, but the web server is not allowed to write to the app folder. That is a safe setup. Create <b><?= e(CONFIG_FILE) ?></b> with this content, then continue.</p><pre><?= e($show) ?></pre><p><a class="btn" href="<?= e(url('/')) ?>">Continue</a></p></div></div>
+<?php elseif (!$have): ?><form class="box" method="post"><div class="cat">Step 1 of 2: database</div><?= $csrf . $f('db_host', 'Host', 'localhost') . $f('db_port', 'Port', '3306', 'type="number" required') . $f('db_name', 'Database name', 'imns', 'required', 'Create the empty database and its user first. The README has the commands.') . $f('db_user', 'User', 'imns') . $f('db_pass', 'Password', '', 'type="password" autocomplete="off"') ?><div class="head act2"><button class="btn">Continue</button></div></form>
+<?php else: $tz = post('timezone') ?: 'America/Chicago'; ?><form class="box" method="post"><div class="cat">Step 2 of 2: your site and account</div><?= $csrf . $f('site_name', 'Site name', 'IMNS') . $f('tagline', 'Tagline', 'Code development and Linux administration', '') . $f('site_url', 'Site address', (is_https() ? 'https' : 'http') . '://' . ($_SERVER['HTTP_HOST'] ?? 'localhost') . base()) ?>
+<div class="f"><div class="a2"><label for="timezone"><b>Time zone</b></label></div><div class="a1"><select id="timezone" name="timezone"><?php foreach (DateTimeZone::listIdentifiers() as $z) echo '<option' . ($z === $tz ? ' selected' : '') . '>' . e($z) . '</option>' ?></select></div></div>
+<?= $f('username', 'Username', '', 'required maxlength="40" autocomplete="username"') . $f('display_name', 'Display name', '', 'maxlength="40"', 'Shown on your posts. Uses the username if blank.') . $f('email', 'Email', '', 'type="email" required') . $f('pass', 'Password', '', 'type="password" autocomplete="new-password" required', 'At least 10 characters.') . $f('pass2', 'Password again', '', 'type="password" autocomplete="new-password" required') ?>
+<div class="f"><div class="a2"><b>Sample content</b><p class="s dim">One click removes it later.</p></div><div class="a1"><label class="yn"><input type="checkbox" name="sample" value="1" checked> Add a few posts, comments and a poll</label></div></div><div class="head act2"><button class="btn">Install</button></div></form><?php endif ?>
+</div></body></html><?php
