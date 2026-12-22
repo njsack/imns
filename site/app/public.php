@@ -2,7 +2,8 @@
 declare(strict_types=1);
 /* Everything readers can reach. */
 
-function live(string $a): string { return "$a.status='published' AND $a.published_at<='" . now() . "'"; }
+/** SQL for "readers can see this". Pages are left out unless $type is '' (both) or 'page'. */
+function live(string $a, string $type = 'post'): string { return ($type ? "$a.type='$type' AND " : '') . "$a.status='published' AND $a.published_at<='" . now() . "'"; }
 const POST_COLS = "p.*, c.name cat, c.slug cat_slug, (SELECT COUNT(*) FROM comments k WHERE k.post_id=p.id AND k.status='approved') replies";
 function post_rows(string $where, array $a, string $tail): array { return rows('SELECT ' . POST_COLS . " FROM posts p LEFT JOIN categories c ON c.id=p.category_id WHERE $where $tail", $a); }
 
@@ -10,6 +11,7 @@ function public_route(string $path, string $method): void {
     if ($path === '/captcha.png') captcha_png();
     if (on('offline') && !user() && !($path === '/robots.txt')) {
         http_response_code(503); header('Retry-After: 3600');
+        if (str_ends_with($path, '.xml')) { header('Content-Type: text/plain; charset=utf-8'); echo setting('offline_message'); return; }
         page('Offline', '<div class="box"><div class="cat">Message from the board</div><div class="a1 post"><p>' . nl2br(e(setting('offline_message'))) . '</p></div></div>', ['side' => false]); return;
     }
     if ($method === 'POST') { match ($path) { '/comment' => add_comment(), '/vote' => add_vote(), default => fail(404, 'That page does not exist.') }; return; }
@@ -19,7 +21,7 @@ function public_route(string $path, string $method): void {
     match ($path) {
         '/' => (function () { track(); home(); })(), '/posts' => (function () { track(); show_list([]); })(),
         '/feed.xml' => feed(), '/sitemap.xml' => sitemap(), '/robots.txt' => robots(),
-        default => fail(404, 'That page does not exist. It may have been moved or removed.') };
+        default => preg_match('~^/([a-z0-9-]+)$~', $path, $m) ? (function () use ($m) { track(); show_page($m[1]); })() : fail(404, 'That page does not exist. It may have been moved or removed.') };
 }
 
 /* ---- Pages ---- */
@@ -32,7 +34,7 @@ function home(): void {
     page(setting('site_name'), $h . list_box([], 'All posts'), ['h1' => 'Latest entries', 'canonical' => '/']);
 }
 function show_post(string $slug): void {
-    $p = post_rows('p.slug=?' . (user() ? '' : ' AND ' . live('p')), [$slug], '')[0] ?? null;
+    $p = post_rows("p.type='post' AND p.slug=?" . (user() ? '' : ' AND ' . live('p')), [$slug], '')[0] ?? null;
     if (!$p) fail(404, 'That post does not exist, or it has been taken down.');
     $GLOBALS['curCat'] = $p['cat_slug'];
     if (!user() && empty($_SESSION['seen'][$p['id']])) { q('UPDATE posts SET views=views+1 WHERE id=?', [$p['id']]); $_SESSION['seen'][$p['id']] = 1; }
@@ -43,6 +45,16 @@ function show_post(string $slug): void {
     $h .= post_box($p, false);
     if ($older || $newer) $h .= '<div class="box pn"><div class="a1">' . ($older ? '<small>Older</small><br><a href="' . e(post_url($older)) . '">' . e($older['title']) . '</a>' : '') . '</div><div class="a1">' . ($newer ? '<small>Newer</small><br><a href="' . e(post_url($newer)) . '">' . e($newer['title']) . '</a>' : '') . '</div></div>';
     page($p['title'], $h . comments_box($p), ['crumb' => $p['cat'] ? [[$p['cat'], url('/category/' . $p['cat_slug'])]] : [], 'desc' => excerpt_of($p), 'canonical' => '/post/' . $p['slug'], 'noindex' => !$isLive]);
+}
+function show_page(string $slug): void {
+    $p = post_rows("p.type='page' AND p.slug=?" . (user() ? '' : ' AND ' . live('p', 'page')), [$slug], '')[0] ?? null;
+    if (!$p) fail(404, 'That page does not exist. It may have been moved or removed.');
+    if (!user() && empty($_SESSION['seen'][$p['id']])) { q('UPDATE posts SET views=views+1 WHERE id=?', [$p['id']]); $_SESSION['seen'][$p['id']] = 1; }
+    $isLive = $p['status'] === 'published';
+    $h = $isLive ? '' : '<div class="box msg warn"><div class="a1">Only you can see this: it is a draft.</div></div>';
+    $h .= '<article class="box" id="post' . $p['id'] . '"><div class="cat"><h2>' . e($p['title']) . '</h2></div><div class="a1 post">' . render_post($p['body']) . '</div>'
+        . (user() || $p['edited_at'] ? '<div class="a2 act"><span class="dim">' . ($p['edited_at'] ? 'Last edited ' . e(day($p['edited_at'])) : '') . '</span>' . (user() ? '<a class="btn" href="' . e(url('/admin/pages/' . $p['id'])) . '">Edit</a>' : '') . '</div>' : '') . '</article>';
+    page($p['title'], $h . comments_box($p), ['desc' => excerpt_of($p), 'canonical' => '/' . $p['slug'], 'noindex' => !$isLive]);
 }
 function show_list(array $f): void {
     $title = 'All posts'; $canon = '/posts';
@@ -109,7 +121,7 @@ function list_box(array $f, string $title): string {
     global $path;
     $sorts = ['title' => 'p.title', 'date' => 'p.published_at', 'replies' => 'replies', 'views' => 'p.views'];
     $s = isset($sorts[get('sort')]) ? get('sort') : 'date'; $dir = get('dir') === 'asc' || ($s === 'title' && get('dir') !== 'desc') ? 'asc' : 'desc';
-    $w = live('p'); $a = [];
+    $w = live('p', isset($f['q']) ? '' : 'post'); $a = []; // searches cover pages too
     if (isset($f['cat'])) { $w .= ' AND c.slug=?'; $a[] = $f['cat']; }
     if (isset($f['tag'])) { $w .= ' AND EXISTS (SELECT 1 FROM post_tags t WHERE t.post_id=p.id AND t.slug=?)'; $a[] = $f['tag']; }
     foreach (preg_split('/\s+/', $f['q'] ?? '', 8, PREG_SPLIT_NO_EMPTY) as $word) { $w .= ' AND (p.title LIKE ? OR p.body LIKE ? OR EXISTS (SELECT 1 FROM post_tags t WHERE t.post_id=p.id AND t.name LIKE ?))'; $l = '%' . addcslashes($word, '%_\\') . '%'; array_push($a, $l, $l, $l); }
@@ -121,7 +133,7 @@ function list_box(array $f, string $title): string {
     $th = function ($k, $l) use ($s, $dir, $lp, $keep) { $nd = $s === $k ? ($dir === 'asc' ? 'desc' : 'asc') : ($k === 'title' ? 'asc' : 'desc'); return '<th' . ($s === $k ? ' aria-sort="' . $dir . 'ending"' : '') . '><a rel="nofollow" href="' . e(url($lp, $keep + ['sort' => $k, 'dir' => $nd])) . "\">$l</a></th>"; };
     $h = '<table><thead><tr><th></th>' . $th('title', 'Post') . $th('date', 'Date') . (on('comments_show') ? $th('replies', 'Replies') : '') . $th('views', 'Views') . '</tr></thead><tbody>';
     $hot = num('hot_replies', 1);
-    foreach ($r as $p) $h .= '<tr><td><button type="button" class="fbtn" data-pv aria-expanded="false" aria-label="Preview ' . e($p['title']) . '">' . folder($p['replies'] >= $hot ? 'hot' : '') . '</button></td><td><a href="' . e(post_url($p)) . '">' . ($p['sticky'] ? '<b>Sticky:</b> ' : '') . e($p['title']) . '</a><br><span class="dim">' . e($p['cat'] ?? 'Uncategorized') . '</span></td><td>' . e(day($p['published_at'])) . '</td>' . (on('comments_show') ? "<td>{$p['replies']}</td>" : '') . '<td>' . number_format((int)$p['views']) . '</td></tr><tr class="pv" hidden><td colspan="5">' . e(excerpt_of($p)) . ' <a href="' . e(post_url($p)) . '">Read the post</a></td></tr>';
+    foreach ($r as $p) $h .= '<tr><td><button type="button" class="fbtn" data-pv aria-expanded="false" aria-label="Preview ' . e($p['title']) . '">' . folder($p['replies'] >= $hot ? 'hot' : '') . '</button></td><td><a href="' . e(post_url($p)) . '">' . ($p['sticky'] ? '<b>Sticky:</b> ' : '') . e($p['title']) . '</a><br><span class="dim">' . e($p['type'] === 'page' ? 'Page' : ($p['cat'] ?? 'Uncategorized')) . '</span></td><td>' . e(day($p['published_at'])) . '</td>' . (on('comments_show') ? "<td>{$p['replies']}</td>" : '') . '<td>' . number_format((int)$p['views']) . '</td></tr><tr class="pv" hidden><td colspan="5">' . e(excerpt_of($p)) . ' <a href="' . e(post_url($p)) . '">Read the post</a></td></tr>';
     if (!$r) $h .= '<tr class="pv"><td colspan="5">No posts match. Try another word or category.</td></tr>';
     $h .= '</tbody></table><div class="a2 foot"><span>' . $total . ' post' . ($total === 1 ? '' : 's') . '. Click a folder for a preview; orange ones have ' . $hot . ' or more replies.</span>' . pager($pg, $pages, fn($n) => url($lp, $keep + ['sort' => get('sort'), 'dir' => get('dir'), 'page' => $n])) . '</div>';
     return '<section class="box" id="archive"><div class="cat"><h2>' . e($title) . "</h2></div>$h</section>";
@@ -160,7 +172,7 @@ function add_comment(): never {
 }
 function add_vote(): never {
     $p = get_poll((int)post('poll')) ?? fail(404, 'That poll does not exist.'); $id = (int)$p['id'];
-    $back = preg_match('~^/(post/[a-z0-9-]+|category/[a-z0-9-]+|tag/[a-z0-9-]+|posts)?$~', post('back')) ? post('back') : '/';
+    $back = preg_match('~^/((post|category|tag)/)?[a-z0-9-]*$~', post('back')) ? post('back') : '/';
     $pick = array_values(array_unique(array_intersect(array_map('intval', post_list('choice')), array_map('intval', array_column($p['options'], 'id')))));
     if (!$p['multiple']) $pick = array_slice($pick, 0, 1);
     if ($p['closes_at'] && $p['closes_at'] <= now()) flash('That poll is closed.', 'warn');
@@ -192,7 +204,7 @@ function feed(): void {
 function sitemap(): void {
     header('Content-Type: application/xml; charset=utf-8');
     echo '<?xml version="1.0" encoding="UTF-8"?>' . "\n" . '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>' . e(full_url('/')) . '</loc></url>';
-    foreach (rows('SELECT slug, COALESCE(edited_at, published_at) t FROM posts p WHERE ' . live('p') . ' ORDER BY published_at DESC LIMIT 50000') as $p) echo '<url><loc>' . e(full_url('/post/' . $p['slug'])) . '</loc><lastmod>' . substr($p['t'], 0, 10) . '</lastmod></url>';
+    foreach (rows('SELECT slug, type, COALESCE(edited_at, published_at) t FROM posts p WHERE ' . live('p', '') . ' ORDER BY published_at DESC LIMIT 50000') as $p) echo '<url><loc>' . e(full_url(($p['type'] === 'page' ? '/' : '/post/') . $p['slug'])) . '</loc><lastmod>' . substr($p['t'], 0, 10) . '</lastmod></url>';
     echo '</urlset>';
 }
 function robots(): void { header('Content-Type: text/plain'); echo "User-agent: *\n" . (on('noindex') ? "Disallow: /\n" : 'Disallow: ' . url('/admin') . "\nSitemap: " . full_url('/sitemap.xml') . "\n"); }

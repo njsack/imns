@@ -108,3 +108,7 @@ footer{margin:0 -12px -16px;background:var(--head);color:#fff;font-size:12px;pad
 @media(max-width:400px){#archive td{padding:7px 5px}#archive th a{padding:8px 5px}#archive td:first-child{width:34px;padding:4px 0}.fbtn{padding:4px}#archive td>a{font-size:13px}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 @media print{aside,.menu,#reply,.act,#archive,#online,#crumb{display:none!important}#cols{display:block}pre{max-height:none;white-space:pre-wrap}}
+
+/* reCAPTCHA: crop Google's own light edge and draw one in the site's colors instead */
+.captcha .g-recaptcha{width:300px;height:74px;overflow:hidden;border:1px solid var(--frame);border-radius:3px;box-sizing:content-box}
+.captcha .g-recaptcha>div{margin:-2px}

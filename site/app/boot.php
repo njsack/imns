@@ -1,6 +1,6 @@
 <?php
 declare(strict_types=1);
-foreach (['lib', 'settings', 'content', 'captcha', 'views', 'public', 'admin'] as $f) require __DIR__ . "/$f.php";
+foreach (['lib', 'settings', 'content', 'captcha', 'views', 'public', 'admin', 'migrate', 'history', 'twofactor'] as $f) require __DIR__ . "/$f.php";
 ini_set('display_errors', '0');
 set_exception_handler(function (Throwable $x) {
     error_log('IMNS: ' . $x);
@@ -15,7 +15,9 @@ $installed = false;
 if (config()) $installed = (bool)val("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name='users'") && val('SELECT COUNT(*) FROM users');
 if (!$installed) { require __DIR__ . '/install.php'; exit; }
 
-if (!in_array($path, ['/feed.xml', '/sitemap.xml', '/robots.txt'], true)) start_session();
+if ((int)setting('db_version') < DB_VERSION) migrate();
+
+if (!in_array($path, ['/feed.xml', '/sitemap.xml', '/robots.txt'], true) || (on('offline') && isset($_COOKIE['imns']))) start_session();
 header('X-Content-Type-Options: nosniff'); header('X-Frame-Options: SAMEORIGIN'); header('Referrer-Policy: strict-origin-when-cross-origin');
 $cap = CAPTCHA_HOSTS[setting('captcha')][4] ?? '';
 header("Content-Security-Policy: default-src 'self'; script-src 'self' $cap; style-src 'self' 'unsafe-inline' $cap; img-src 'self' data: https:; connect-src 'self' $cap; frame-src 'self' $cap; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'");

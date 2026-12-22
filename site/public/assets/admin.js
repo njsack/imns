@@ -3,6 +3,8 @@
 const all=(s,f)=>document.querySelectorAll(s).forEach(f);
 all('[data-sure]',b=>b.addEventListener('click',e=>{if(!confirm(b.dataset.sure))e.preventDefault();else b.form.noValidate=true}));
 all('[data-copy]',b=>b.onclick=()=>imns.copy(new URL(b.dataset.copy,location.href).href,b));
+all('[data-copytext]',b=>b.onclick=()=>imns.copy(document.getElementById(b.dataset.copytext).textContent,b));
+all('[data-qr]',d=>{const q=qrcode(0,'M');q.addData(d.dataset.qr);q.make();d.innerHTML=q.createSvgTag({cellSize:4,margin:12,scalable:true})});
 all('[data-all]',b=>b.onchange=()=>b.form.querySelectorAll('[name="id[]"]').forEach(x=>x.checked=b.checked));
 all('[data-addopt]',b=>b.onclick=()=>{const d=document.createElement('div');d.innerHTML='<input name="opt[]" maxlength="120" aria-label="New option" placeholder="New option">';document.getElementById('f_opts').append(d);d.firstChild.focus()});
 const a=document.getElementById('f_avatar');if(a)a.onchange=()=>{if(a.files.length)document.querySelector('[name=avatar_type][value=upload]').checked=true};

@@ -108,7 +108,7 @@ area.addEventListener('dragover',e=>{if([...e.dataTransfer.types].includes('File
 const key='imns-'+form.dataset.key,ls=(f)=>{try{return f(localStorage)}catch{return null}};let timer;
 const title=document.getElementById('f_title');
 const stash=()=>{clearTimeout(timer);timer=setTimeout(()=>{ls(s=>s.setItem(key,JSON.stringify({t:Date.now(),title:title.value,body:read()})));st.textContent='Unsaved changes are backed up in this browser.'},800)};
-if('clear' in form.dataset)ls(s=>{s.removeItem(key);s.removeItem('imns-post-new')});
+if('clear' in form.dataset)ls(s=>{s.removeItem(key);s.removeItem('imns-post-new');s.removeItem('imns-page-new')});
 load(ta.value);count();
 const old=ls(s=>JSON.parse(s.getItem(key)));
 if(old&&(old.body!=read()||old.title!=title.value)){const m=mk(`<div class="a2 s"><b>Unsaved work from ${esc(new Date(old.t).toLocaleString())} was found.</b> <button type="button" class="btn">Restore it</button> <button type="button" class="btn">Discard</button></div>`),[y,n]=m.querySelectorAll('button');form.querySelector('.cat').after(m);y.onclick=()=>{title.value=old.title;load(old.body);dirty=true;count();m.remove()};n.onclick=()=>{ls(s=>s.removeItem(key));m.remove()}}

@@ -13,7 +13,10 @@ function admin_route(string $p, string $method): void {
         $p === 'sample' && $w => remove_sample(),
         $a === 'settings' && isset(setting_groups()[$b ?: 'general']) => settings_page($b ?: 'general', $w),
         $p === 'menu' => menu_page($w),
-        $p === 'posts' => posts_page(), $a === 'posts' && ($b === 'new' || ctype_digit($b)) => post_edit((int)$b, $w),
+        $p === 'posts' => posts_page(), $a === 'posts' && ($b === 'new' || ctype_digit($b)) => post_edit((int)$b, $w, 'post'),
+        $p === 'pages' => pages_page(), $a === 'pages' && ($b === 'new' || ctype_digit($b)) => post_edit((int)$b, $w, 'page'),
+        (bool)preg_match('~^(?:posts|pages)/(\d+)/history$~', $p, $m) => history_page((int)$m[1], $w),
+        $p === 'redirects' => redirects_page($w), $p === 'security' => security_page($w),
         $p === 'preview' && $w => json_out(['html' => render_post(clean_html(post('body')))]), $p === 'upload' && $w => editor_upload(),
         $p === 'categories' => categories_page($w), $p === 'comments' => comments_page($w), $a === 'comments' && ctype_digit($b) => comment_edit((int)$b, $w),
         $p === 'polls' => polls_page(), $a === 'polls' && ($b === 'new' || ctype_digit($b)) => poll_edit((int)$b, $w),
@@ -24,10 +27,10 @@ function json_out(array $d): never { header('Content-Type: application/json'); e
 
 function cp(string $title, string $main, array $o = []): void {
     $pend = (int)val("SELECT COUNT(*) FROM comments WHERE status='pending'");
-    $menu = ['Content' => ['' => 'Dashboard', 'posts/new' => 'Write a post', 'posts' => 'Posts', 'categories' => 'Categories', 'media' => 'Images', 'polls' => 'Polls'],
+    $menu = ['Content' => ['' => 'Dashboard', 'posts/new' => 'Write a post', 'posts' => 'Posts', 'pages' => 'Pages', 'categories' => 'Categories', 'media' => 'Images', 'polls' => 'Polls'],
         'Community' => ['comments' => 'Comments' . ($pend ? " ($pend)" : ''), 'settings/comments' => 'Comment options', 'settings/captcha' => 'Captcha'],
-        'Site options' => ['settings/general' => 'General', 'menu' => 'Menu bar', 'settings/layout' => 'Layout and style', 'settings/feeds' => 'Feed and search engines', 'bbcodes' => 'BB codes'],
-        'You' => ['profile' => 'Profile and avatar']];
+        'Site options' => ['settings/general' => 'General', 'menu' => 'Menu bar', 'settings/layout' => 'Layout and style', 'settings/feeds' => 'Feed and search engines', 'redirects' => 'Redirects', 'bbcodes' => 'BB codes'],
+        'You' => ['profile' => 'Profile and avatar', 'security' => 'Two-factor login']];
     $here = trim(substr($GLOBALS['path'], 6), '/'); if ($here === 'settings') $here = 'settings/general';
     $best = $here; if (!in_array($here, array_merge(...array_map('array_keys', array_values($menu))), true)) $best = explode('/', $here)[0];
     $m = '';
@@ -50,39 +53,50 @@ function errors(array $e): string { return $e ? '<div class="box msg warn" role=
 /* ---- Login ---- */
 function login_page(string $method): void {
     if (user()) redirect(url('/admin'));
-    $err = [];
-    if ($method === 'POST') {
+    $err = []; if (get('restart') === '1') unset($_SESSION['twofa']);
+    $done = function (array $u): never { $to = $_SESSION['after_login'] ?? '/admin'; log_in($u); unset($_SESSION['after_login']); redirect(url($to)); };
+    // The password was right and a code is still needed. That state lasts five minutes.
+    $wait = $_SESSION['twofa'] ?? null; $u2 = $wait && $wait['at'] > time() - 300 ? row('SELECT * FROM users WHERE id=?', [$wait['uid']]) : null;
+    if ($u2 && !hash_equals($wait['print'], login_print($u2))) $u2 = null;
+    if ($wait && !$u2) { unset($_SESSION['twofa']); if ($method === 'POST' && post('do') === 'code') $err[] = 'That took too long. Log in again.'; }
+    if ($method === 'POST' && !$err) {
         q('DELETE FROM login_attempts WHERE tried_at<?', [now(-900)]);
-        if ((int)val('SELECT COUNT(*) FROM login_attempts WHERE visitor=?', [ip_key()]) >= 5) $err[] = 'Too many failed logins. Wait 15 minutes and try again.';
-        else {
+        $tries = fn($k) => (int)val('SELECT COUNT(*) FROM login_attempts WHERE visitor=?', [$k]);
+        $miss = function (string ...$keys) { foreach ($keys as $k) insert('login_attempts', ['visitor' => $k, 'tried_at' => now()]); error_log('IMNS: failed login from ' . ip()); };
+        if ($tries(ip_key()) >= 5 || ($u2 && $tries(twofa_key((int)$u2['id'])) >= 10)) $err[] = 'Too many failed logins. Wait 15 minutes and try again.';
+        elseif ($u2 && post('do') === 'code') {
+            if (second_factor_ok($u2, post('code'))) $done($u2);
+            $miss(ip_key(), twofa_key((int)$u2['id'])); $err[] = 'That code did not match, or it was already used. Wait for the next one.';
+        } else {
             $u = row('SELECT * FROM users WHERE username=? OR email=?', [post('user'), post('user')]);
             $ok = password_verify((string)($_POST['pass'] ?? ''), $u['password'] ?? '$2y$10$usesomesillystringfore7hnbRJHxXVLeakoG8K30oukPsA.ztMG');
             if ($u && $ok) {
                 if (password_needs_rehash($u['password'], PASSWORD_DEFAULT)) { $u['password'] = password_hash($_POST['pass'], PASSWORD_DEFAULT); update('users', (int)$u['id'], ['password' => $u['password']]); }
-                $to = $_SESSION['after_login'] ?? '/admin'; log_in($u); unset($_SESSION['after_login']); redirect(url($to));
+                if ($u['totp_secret'] === '') $done($u);
+                session_regenerate_id(true); $_SESSION['twofa'] = ['uid' => (int)$u['id'], 'at' => time(), 'print' => login_print($u)]; redirect(url('/admin/login'));
             }
-            insert('login_attempts', ['visitor' => ip_key(), 'tried_at' => now()]);
-            error_log('IMNS: failed login from ' . ip());
-            $err[] = 'That username and password do not match.';
+            $miss(ip_key()); $err[] = 'That username and password do not match.';
         }
     }
+    if ($u2) { page('Log in', errors($err) . form('Enter your code', field('code', 'Code', text_in('code', '', 'maxlength="20" inputmode="text" autocomplete="one-time-code" autocapitalize="off" spellcheck="false" required autofocus'), 'The 6-digit code from your authenticator app, or a recovery code.') . '<input type="hidden" name="do" value="code">', 'Log in', '<a class="s" href="' . e(url('/admin/login', ['restart' => 1])) . '">Start over</a>'), ['side' => false, 'noindex' => true]); return; }
     page('Log in', errors($err) . form('Control panel login', field('user', 'Username or email', text_in('user', post('user'), 'autocomplete="username" required autofocus')) . field('pass', 'Password', '<input id="f_pass" type="password" name="pass" autocomplete="current-password" required>'), 'Log in'), ['side' => false, 'noindex' => true]);
 }
 
 /* ---- Dashboard ---- */
 function dash(): void {
     $n = fn($s) => number_format((int)val($s)); $live = live('p');
-    $tiles = [['Published', $n("SELECT COUNT(*) FROM posts p WHERE $live"), '/admin/posts?status=published'], ['Scheduled', $n("SELECT COUNT(*) FROM posts WHERE status='published' AND published_at>'" . now() . "'"), '/admin/posts?status=scheduled'], ['Drafts', $n("SELECT COUNT(*) FROM posts WHERE status='draft'"), '/admin/posts?status=draft'], ['Waiting for approval', $n("SELECT COUNT(*) FROM comments WHERE status='pending'"), '/admin/comments?status=pending'], ['Comments', $n("SELECT COUNT(*) FROM comments WHERE status='approved'"), '/admin/comments?status=approved'], ['Post views', $n('SELECT COALESCE(SUM(views),0) FROM posts'), '/admin/posts']];
+    $tiles = [['Published', $n("SELECT COUNT(*) FROM posts p WHERE $live"), '/admin/posts?status=published'], ['Scheduled', $n("SELECT COUNT(*) FROM posts WHERE type='post' AND status='published' AND published_at>'" . now() . "'"), '/admin/posts?status=scheduled'], ['Drafts', $n("SELECT COUNT(*) FROM posts WHERE type='post' AND status='draft'"), '/admin/posts?status=draft'], ['Waiting for approval', $n("SELECT COUNT(*) FROM comments WHERE status='pending'"), '/admin/comments?status=pending'], ['Comments', $n("SELECT COUNT(*) FROM comments WHERE status='approved'"), '/admin/comments?status=approved'], ['Post views', $n('SELECT COALESCE(SUM(views),0) FROM posts'), '/admin/posts']];
     $h = '<div class="tiles">' . implode('', array_map(fn($t) => '<a class="a1" href="' . e(url($t[2])) . '"><b>' . $t[1] . '</b>' . e($t[0]) . '</a>', $tiles)) . '</div>';
     $out = box('Dashboard', $h . '<div class="head act2"><a class="btn" href="' . e(url('/admin/posts/new')) . '">Write a post</a></div>', '', true);
     if (setting('sample_posts') !== '') $out .= box('Sample content', '<div class="a1"><p>The installer added sample posts, comments and a poll so you can see the layout filled in.</p><form method="post" action="' . e(url('/admin/sample')) . '">' . csrf_field() . '<button class="btn red" data-sure="Remove the sample posts, their comments and the sample poll?">Remove sample content</button></form></div>', '', true);
-    $c = rows("SELECT c.*, p.title, p.slug FROM comments c JOIN posts p ON p.id=c.post_id WHERE c.status='pending' ORDER BY c.id DESC LIMIT 5");
+    $c = rows("SELECT c.*, p.title, p.slug, p.type FROM comments c JOIN posts p ON p.id=c.post_id WHERE c.status='pending' ORDER BY c.id DESC LIMIT 5");
     $out .= box('Waiting for approval', $c ? '<div class="rows">' . implode('', array_map(fn($x) => '<div class="a1 s"><b>' . e($x['author']) . '</b> on ' . e($x['title']) . ', ' . e(when($x['created_at'])) . '<br>' . e(cut($x['body'], 200)) . '<br><a href="' . e(url('/admin/comments/' . $x['id'])) . '">Review</a></div>', $c)) . '</div>' : '<div class="a1">Nothing is waiting.</div>', '', true);
     $warn = [];
     if (!is_writable(UPLOADS)) $warn[] = 'The folder public/uploads is not writable, so image and avatar uploads will fail.';
     if (is_writable(CONFIG_FILE)) $warn[] = 'config.php can be changed by the web server. Make it read-only: chmod 640 config.php and chown it to root.';
     if (!extension_loaded('gd')) $warn[] = 'The PHP gd extension is missing. The image captcha and avatar uploads need it.';
     if (setting('captcha') !== captcha_type()) $warn[] = 'Your chosen captcha is missing its keys or questions, so the image captcha is being used instead.';
+    if (user()['totp_secret'] === '') $warn[] = 'Two-factor login is off. Turn it on in the menu under You.';
     if (!str_starts_with(setting('site_url'), 'https://')) $warn[] = 'The site address does not use https://. Your login is sent unencrypted without it.';
     $info = ['IMNS' => IMNS_VERSION, 'PHP' => PHP_VERSION, 'Database' => (string)val('SELECT VERSION()'), 'Largest upload' => ini_get('upload_max_filesize'), 'Images' => $n('SELECT COUNT(*) FROM media') . ' (' . round((int)val('SELECT COALESCE(SUM(size),0) FROM media') / 1048576, 1) . ' MB)'];
     $out .= box('Server', ($warn ? '<div class="a1 warnlist">' . implode('<br>', array_map('e', $warn)) . '</div>' : '') . '<div class="a1 s">' . implode('<br>', array_map(fn($k, $v) => e($k) . ': <b>' . e($v) . '</b>', array_keys($info), $info)) . '</div>', '', true);
@@ -140,8 +154,8 @@ function settings_page(string $g, bool $save): void {
 
 /* ---- Posts ---- */
 function posts_page(): void {
-    $st = get('status'); $q = get('q'); $w = '1=1'; $a = [];
-    if ($st === 'draft') $w = "p.status='draft'"; elseif ($st === 'scheduled') $w = "p.status='published' AND p.published_at>'" . now() . "'"; elseif ($st === 'published') $w = live('p');
+    $st = get('status'); $q = get('q'); $w = "p.type='post'"; $a = [];
+    if ($st === 'draft') $w .= " AND p.status='draft'"; elseif ($st === 'scheduled') $w .= " AND p.status='published' AND p.published_at>'" . now() . "'"; elseif ($st === 'published') $w = live('p');
     if ($q !== '') { $w .= ' AND p.title LIKE ?'; $a[] = '%' . addcslashes($q, '%_\\') . '%'; }
     $t = (int)val("SELECT COUNT(*) FROM posts p WHERE $w", $a); $pages = max(1, (int)ceil($t / 25)); $pg = max(1, min($pages, (int)get('page')));
     $r = post_rows($w, $a, 'ORDER BY p.published_at DESC LIMIT 25 OFFSET ' . ($pg - 1) * 25);
@@ -149,50 +163,85 @@ function posts_page(): void {
     foreach ($r as $p) $h .= '<tr><td><a href="' . e(url('/admin/posts/' . $p['id'])) . '"><b>' . e($p['title']) . '</b></a><br><span class="dim">' . e($p['cat'] ?? 'Uncategorized') . ($p['sticky'] ? ', sticky' : '') . '</span></td><td class="nw">' . ($p['status'] === 'draft' ? 'Draft' : ($p['published_at'] > now() ? 'Scheduled' : 'Published')) . '</td><td class="nw">' . e(day($p['published_at'])) . "</td><td>{$p['replies']}</td><td>{$p['views']}</td></tr>";
     cp('Posts', box('Posts', $h . ($r ? '' : '<tr><td colspan="5">No posts here.</td></tr>') . '</table>' . ($pages > 1 ? '<div class="a2 foot"><span></span>' . pager($pg, $pages, fn($n) => url('/admin/posts', ['q' => $q, 'status' => $st, 'page' => $n])) . '</div>' : ''), '', true));
 }
-function post_edit(int $id, bool $save): void {
-    $p = $id ? (row('SELECT * FROM posts WHERE id=?', [$id]) ?? fail(404, 'That post does not exist.')) : ['title' => '', 'slug' => '', 'body' => '', 'excerpt' => '', 'category_id' => null, 'status' => 'draft', 'sticky' => 0, 'comment_mode' => 'default', 'show_sig' => 1, 'published_at' => '', 'created_at' => ''];
+function pages_page(): void {
+    $h = '<table class="grid plist"><tr><th>Title</th><th>Status</th><th>Address</th><th>In menu</th><th>Views</th></tr>'; $menu = array_column(nav_items(), 1);
+    $r = rows("SELECT * FROM posts WHERE type='page' ORDER BY title");
+    foreach ($r as $p) $h .= '<tr><td><a href="' . e(url('/admin/pages/' . $p['id'])) . '"><b>' . e($p['title']) . '</b></a></td><td class="nw">' . ($p['status'] === 'draft' ? 'Draft' : 'Published') . '</td><td><a href="' . e(post_url($p)) . '">/' . e($p['slug']) . '</a></td><td>' . (in_array('/' . $p['slug'], $menu, true) ? 'Yes' : 'No') . "</td><td>{$p['views']}</td></tr>";
+    cp('Pages', box('Pages', ($r ? "$h</table>" : '<div class="a1">No pages yet.</div>') . '<div class="a2 s dim">Pages stand on their own, outside the post list, calendar and feed. Use them for things like About, Projects or Contact.</div><div class="head act2"><a class="btn" href="' . e(url('/admin/pages/new')) . '">New page</a></div>', '', true));
+}
+/** One editor for posts and pages. */
+function post_edit(int $id, bool $save, string $type): void {
+    $isPage = $type === 'page'; $list = url($isPage ? '/admin/pages' : '/admin/posts'); $root = $isPage ? '/' : '/post/';
+    $p = $id ? (row('SELECT * FROM posts WHERE id=? AND type=?', [$id, $type]) ?? fail(404, "That $type does not exist.")) : ['type' => $type, 'title' => '', 'slug' => '', 'body' => '', 'excerpt' => '', 'category_id' => null, 'status' => 'draft', 'sticky' => 0, 'comment_mode' => $isPage ? 'hidden' : 'default', 'show_sig' => 1, 'published_at' => '', 'created_at' => '', 'edited_at' => null];
     $tags = $id ? implode(', ', array_column(rows('SELECT name FROM post_tags WHERE post_id=? ORDER BY name', [$id]), 'name')) : '';
     $date = $p['published_at'] !== $p['created_at'] || $p['status'] === 'published' ? fmt($p['published_at'], 'Y-m-d\TH:i') : '';
-    $err = [];
+    $inMenu = $id && in_array("/{$p['slug']}", array_column(nav_items(), 1), true); $err = [];
     if ($save) {
-        if (post('do') === 'delete' && $id) { q('DELETE FROM posts WHERE id=?', [$id]); flash('Post deleted.'); redirect(url('/admin/posts')); }
-        $title = cut(post('title'), 200); $body = clean_html(post('body')); $tags = post('tags'); $date = post('date');
-        $pub = post('do') === 'publish'; $cat = (int)post('category');
-        if ($title === '') $err[] = 'Give the post a title.';
-        if ($body === '' && $pub) $err[] = 'Write something before publishing.';
-        if ($date !== '' && !to_utc($date)) $err[] = 'That date is not valid.';
-        $at = to_utc($date) ?? ($p['created_at'] && !$pub ? $p['created_at'] : now());
-        // Keep the seconds when the date was not touched.
-        if ($id && $date !== '' && $date === fmt($p['published_at'], 'Y-m-d\TH:i')) $at = $p['published_at'];
-        $d = ['title' => $title, 'body' => $body, 'excerpt' => cut(post('excerpt'), 500), 'category_id' => $cat && val('SELECT 1 FROM categories WHERE id=?', [$cat]) ? $cat : null, 'status' => $pub ? 'published' : 'draft', 'sticky' => (int)(post('sticky') === '1'), 'show_sig' => (int)(post('show_sig') === '1'), 'comment_mode' => in_array(post('comment_mode'), ['default', 'open', 'closed', 'hidden'], true) ? post('comment_mode') : 'default', 'published_at' => $at];
-        if (!$err) {
-            $d['slug'] = unique_slug('posts', post('slug') ?: $title, $id);
-            if ($id) {
-                if ($p['status'] === 'published' && $p['published_at'] <= now() && ($p['body'] !== $body || $p['title'] !== $title)) $d['edited_at'] = now();
-                update('posts', $id, $d);
-            } else $id = insert('posts', $d + ['user_id' => user()['id'], 'created_at' => $at === now() ? $at : now()]);
-            q('DELETE FROM post_tags WHERE post_id=?', [$id]);
-            foreach (array_slice(array_filter(array_map('trim', explode(',', $tags))), 0, 15) as $t) q('INSERT IGNORE INTO post_tags (post_id, slug, name) VALUES (?,?,?)', [$id, cut(slugify($t), 60), cut($t, 40)]);
-            $_SESSION['saved_post'] = 1;
-            flash(!$pub ? 'Draft saved.' : ($at > now() ? 'Scheduled for ' . when($at) . '.' : 'Post published.')); redirect(url("/admin/posts/$id"));
+        if (post('do') === 'delete' && $id) {
+            q('DELETE FROM posts WHERE id=?', [$id]);
+            save_nav(array_values(array_filter(nav_items(), fn($i) => $i[1] !== $root . $p['slug'])));
+            flash($isPage ? 'Page deleted.' : 'Post deleted.'); redirect($list);
         }
-        $p = $d + ['slug' => post('slug')] + $p;
+        $title = cut(post('title'), 200); $body = clean_html(post('body')); $pub = post('do') === 'publish'; $wasLive = $id && $p['status'] === 'published' && $p['published_at'] <= now();
+        if ($title === '') $err[] = "Give the $type a title.";
+        if ($body === '' && $pub) $err[] = 'Write something before publishing.';
+        $d = ['title' => $title, 'body' => $body, 'excerpt' => cut(post('excerpt'), 500), 'status' => $pub ? 'published' : 'draft', 'comment_mode' => in_array(post('comment_mode'), ['default', 'open', 'closed', 'hidden'], true) ? post('comment_mode') : 'default'];
+        if ($isPage) $d['published_at'] = $p['status'] === 'published' ? $p['published_at'] : ($pub || !$id ? now() : $p['created_at']);
+        else {
+            $tags = post('tags'); $date = post('date'); $cat = (int)post('category');
+            if ($date !== '' && !to_utc($date)) $err[] = 'That date is not valid.';
+            $at = to_utc($date) ?? ($p['created_at'] && !$pub ? $p['created_at'] : now());
+            // Keep the seconds when the date was not touched.
+            if ($id && $date !== '' && $date === fmt($p['published_at'], 'Y-m-d\TH:i')) $at = $p['published_at'];
+            $d += ['category_id' => $cat && val('SELECT 1 FROM categories WHERE id=?', [$cat]) ? $cat : null, 'sticky' => (int)(post('sticky') === '1'), 'show_sig' => (int)(post('show_sig') === '1'), 'published_at' => $at];
+        }
+        if (!$err) {
+            $d['slug'] = unique_slug('posts', post('slug') ?: $title, $id); $new = !$id;
+            if ($id) {
+                if ($p['body'] !== $body || $p['title'] !== $title || $p['excerpt'] !== $d['excerpt']) add_revision($id, $p, '', $p['edited_at'] ?? $p['created_at']); // versions from before 1.1
+                if ($wasLive && ($p['body'] !== $body || $p['title'] !== $title)) $d['edited_at'] = now();
+                update('posts', $id, $d);
+                moved($root . $p['slug'], $root . $d['slug'], $id, $wasLive);
+            } else $id = insert('posts', $d + ['type' => $type, 'user_id' => user()['id'], 'created_at' => $d['published_at'] === now() ? $d['published_at'] : now()]);
+            if ($new) q('DELETE FROM redirects WHERE path=?', [$root . $d['slug']]);
+            add_revision($id, $d);
+            if ($isPage) {
+                // A menu link that still carried the old title follows the new one; a name you typed yourself stays.
+                $lab = fn($t) => cut(trim(str_replace('|', '/', $t)), 40);
+                save_nav(array_map(fn($i) => $i[1] === '/' . $d['slug'] && $i[0] === $lab($p['title']) && $lab($title) !== '' ? [$lab($title), $i[1], $i[2]] : $i, nav_items()));
+                $nav = nav_items(); $has = in_array('/' . $d['slug'], array_column($nav, 1), true);
+                if (post('in_menu') === '1' && $pub && !$has) { $nav[] = [$lab($title), '/' . $d['slug'], false]; save_nav($nav); }
+                elseif ($has && (post('in_menu') !== '1' || !$pub)) save_nav(array_values(array_filter($nav, fn($i) => $i[1] !== '/' . $d['slug'])));
+                flash($pub ? 'Page published.' : 'Draft saved.');
+            } else {
+                q('DELETE FROM post_tags WHERE post_id=?', [$id]);
+                foreach (array_slice(array_filter(array_map('trim', explode(',', $tags))), 0, 15) as $t) q('INSERT IGNORE INTO post_tags (post_id, slug, name) VALUES (?,?,?)', [$id, cut(slugify($t), 60), cut($t, 40)]);
+                flash(!$pub ? 'Draft saved.' : ($at > now() ? 'Scheduled for ' . when($at) . '.' : 'Post published.'));
+            }
+            if ($wasLive && $d['slug'] !== $p['slug']) flash("The old address now forwards to $root{$d['slug']}.");
+            $_SESSION['saved_post'] = 1; redirect(url("/admin/{$type}s/$id"));
+        }
+        $p = $d + ['slug' => post('slug')] + $p; $inMenu = post('in_menu') === '1';
     }
     $clear = !empty($_SESSION['saved_post']); unset($_SESSION['saved_post']);
     $cats = ['' => 'Uncategorized'] + array_column(rows('SELECT id, name FROM categories ORDER BY position, name'), 'name', 'id');
     $polls = array_column(rows('SELECT id, question FROM polls ORDER BY id DESC LIMIT 50'), 'question', 'id');
-    $isPub = $id && row('SELECT status FROM posts WHERE id=?', [$id])['status'] === 'published';
-    $draftB = '<button class="btn" name="do" value="draft">' . ($isPub ? 'Unpublish to draft' : 'Save draft') . '</button>'; $pubB = '<button class="btn go" name="do" value="publish">' . ($isPub ? 'Update post' : 'Publish') . '</button>';
-    $buttons = '<div class="head act2">' . ($isPub ? $pubB . $draftB : $draftB . $pubB) . ($id ? '<a class="btn" target="_blank" href="' . e(post_url($p)) . '">View</a><span class="sp"></span>' . del_btn('this post and its comments') : '') . '</div>';
-    $h = '<form class="box" id="pf" method="post" data-key="post-' . ($id ?: 'new') . '"' . ($clear ? ' data-clear' : '') . '><div class="cat"><h2>' . ($id ? 'Edit post' : 'Write a post') . '</h2></div>' . csrf_field()
-        . '<div class="a2 edt"><label for="f_title"><b>Title</b></label>' . text_in('title', $p['title'], 'maxlength="200" required') . '<label for="body"><b>Post</b></label><textarea id="body" name="body" rows="22">' . e($p['body']) . '</textarea></div>' . $buttons
-        . field('category', 'Category', select_in('category', (string)$p['category_id'], $cats)) . field('tags', 'Tags', text_in('tags', $tags, 'maxlength="500"'), 'Separate with commas.')
+    $isPub = $id && val('SELECT status FROM posts WHERE id=?', [$id]) === 'published'; $vers = $id ? (int)val('SELECT COUNT(*) FROM revisions WHERE post_id=?', [$id]) : 0;
+    $draftB = '<button class="btn" name="do" value="draft">' . ($isPub ? 'Unpublish to draft' : 'Save draft') . '</button>'; $pubB = '<button class="btn go" name="do" value="publish">' . ($isPub ? "Update $type" : 'Publish') . '</button>';
+    $buttons = '<div class="head act2">' . ($isPub ? $pubB . $draftB : $draftB . $pubB) . ($id ? '<a class="btn" target="_blank" href="' . e(url($root . val('SELECT slug FROM posts WHERE id=?', [$id]))) . '">View</a><a class="btn" href="' . e(url("/admin/{$type}s/$id/history")) . '">History' . ($vers ? " ($vers)" : '') . '</a><span class="sp"></span>' . del_btn("this $type, its versions and its comments") : '') . '</div>';
+    $fwd = $id ? array_column(rows('SELECT path FROM redirects WHERE post_id=? ORDER BY id DESC', [$id]), 'path') : [];
+    $name = $id ? "Edit $type" : ($isPage ? 'New page' : 'Write a post');
+    $h = '<form class="box" id="pf" method="post" data-key="' . $type . '-' . ($id ?: 'new') . '"' . ($clear ? ' data-clear' : '') . '><div class="cat"><h2>' . $name . '</h2></div>' . csrf_field()
+        . '<div class="a2 edt"><label for="f_title"><b>Title</b></label>' . text_in('title', $p['title'], 'maxlength="200" required') . '<label for="body"><b>' . ucfirst($type) . '</b></label><textarea id="body" name="body" rows="22">' . e($p['body']) . '</textarea></div>' . $buttons
+        . ($isPage ? field('in_menu', 'Show in the menu bar', bool_in('in_menu', $inMenu), 'Added at the end once the page is published. Rename or reorder it under Menu bar.')
+            : field('category', 'Category', select_in('category', (string)$p['category_id'], $cats)) . field('tags', 'Tags', text_in('tags', $tags, 'maxlength="500"'), 'Separate with commas.'))
         . field('comment_mode', 'Comments', select_in('comment_mode', $p['comment_mode'], ['default' => 'Use the site setting', 'open' => 'Open, never close by age', 'closed' => 'Closed, keep existing ones visible', 'hidden' => 'Off, hide them completely']), on('comments_on') ? '' : 'New comments are turned off for the whole site right now.')
-        . field('date', 'Publish date', text_in('date', $date, 'type="datetime-local"'), 'Leave blank for right now. A future date schedules the post. Time zone: ' . setting('timezone'))
-        . field('sticky', 'Sticky', bool_in('sticky', (bool)$p['sticky']), 'Keeps the post at the top of the front page and list.') . field('show_sig', 'Show my signature', bool_in('show_sig', (bool)$p['show_sig']))
-        . field('slug', 'Address', text_in('slug', $p['slug'], 'maxlength="80"'), 'The last part of the link. Made from the title if blank.') . field('excerpt', 'Summary', area_in('excerpt', $p['excerpt'], 2), 'For previews and search engines. Made from the post if blank.') . '</form>';
+        . ($isPage ? '' : field('date', 'Publish date', text_in('date', $date, 'type="datetime-local"'), 'Leave blank for right now. A future date schedules the post. Time zone: ' . setting('timezone'))
+            . field('sticky', 'Sticky', bool_in('sticky', (bool)$p['sticky']), 'Keeps the post at the top of the front page and list.') . field('show_sig', 'Show my signature', bool_in('show_sig', (bool)$p['show_sig'])))
+        . field('slug', 'Address', '<div class="slugr"><span class="s dim">' . e($root) . '</span>' . text_in('slug', $p['slug'], 'maxlength="80"') . '</div>' . ($fwd ? '<p class="s dim">Also forwards here: ' . e(implode(', ', $fwd)) . '</p>' : ''), 'The last part of the link. Made from the title if blank. If you change it, the old address forwards to the new one.')
+        . field('excerpt', 'Summary', area_in('excerpt', $p['excerpt'], 2), 'For previews and search engines. Made from the text if blank.') . '</form>';
     $data = ['langs' => LANGS, 'polls' => $polls, 'tags' => array_map(fn($t) => ['tag' => $t['tag'], 'label' => $t['label'], 'opt' => (int)$t['takes_option']], custom_tags()), 'media' => array_map(fn($m) => [url('/uploads/' . $m['file']), $m['original'], (int)$m['width'], (int)$m['height']], rows('SELECT * FROM media ORDER BY id DESC LIMIT 40'))];
-    cp($id ? 'Edit post' : 'Write a post', errors($err) . $h . '<script type="application/json" id="edata">' . json_encode($data, JSON_HEX_TAG | JSON_HEX_AMP | JSON_INVALID_UTF8_SUBSTITUTE) . '</script>', ['js' => ['admin.js', 'editor.js'], 'hl' => true, 'crumb' => [['Control panel', url('/admin')], ['Posts', url('/admin/posts')]]]);
+    cp($name, errors($err) . $h . '<script type="application/json" id="edata">' . json_encode($data, JSON_HEX_TAG | JSON_HEX_AMP | JSON_INVALID_UTF8_SUBSTITUTE) . '</script>', ['js' => ['admin.js', 'editor.js'], 'hl' => true, 'crumb' => [['Control panel', url('/admin')], [$isPage ? 'Pages' : 'Posts', $list]]]);
 }
 
 /* ---- Images ---- */
@@ -227,8 +276,10 @@ function categories_page(bool $w): void {
             if (!is_array($c)) continue; $id = (int)$id; $name = cut(trim((string)($c['name'] ?? '')), 60);
             if ($id && !empty($c['del'])) { q('DELETE FROM categories WHERE id=?', [$id]); continue; }
             if ($name === '') continue;
+            $oldSlug = $id ? (string)val('SELECT slug FROM categories WHERE id=?', [$id]) : '';
             $d = ['name' => $name, 'slug' => unique_slug('categories', trim((string)($c['slug'] ?? '')) ?: $name, $id), 'description' => cut(trim((string)($c['description'] ?? '')), 255), 'position' => max(0, min(9999, (int)($c['position'] ?? 1)))];
             $id ? update('categories', $id, $d) : insert('categories', $d);
+            if ($oldSlug !== '') moved("/category/$oldSlug", '/category/' . $d['slug']); else q('DELETE FROM redirects WHERE path=?', ['/category/' . $d['slug']]);
         }
         flash('Categories saved.'); redirect(url('/admin/categories'));
     }
@@ -265,6 +316,7 @@ function menu_page(bool $w): void {
     $goto = ['/' => 'Front page', '/posts' => 'All posts'] + (on('feed_on') ? ['/feed.xml' => 'RSS feed'] : []);
     foreach (rows('SELECT name, slug FROM categories ORDER BY position, name') as $c) $goto['/category/' . $c['slug']] = 'Category: ' . $c['name'];
     foreach ($boxes + ['online' => "What's going on?"] as $k => $l) if (in_array($k, $shown, true)) $goto["#$k"] = "Box: $l";
+    foreach (rows('SELECT title, slug FROM posts p WHERE ' . live('p', 'page') . ' ORDER BY title') as $x) $goto['/' . $x['slug']] = 'Page: ' . $x['title'];
     foreach (rows('SELECT title, slug FROM posts p WHERE ' . live('p') . ' ORDER BY published_at DESC LIMIT 30') as $x) $goto['/post/' . $x['slug']] = 'Post: ' . $x['title'];
     $line = function (int $i, array $m) use ($shown, $boxes) {
         $n = "m[$i]"; $who = $m[0] !== '' ? e($m[0]) : 'new link';
@@ -295,14 +347,14 @@ function comments_page(bool $w): void {
     $n = array_column(rows('SELECT status, COUNT(*) n FROM comments GROUP BY status'), 'n', 'status');
     $pages = max(1, (int)ceil(($n[$st] ?? 0) / 25)); $pg = max(1, min($pages, (int)get('page')));
     $h = '<div class="tabs">'; foreach ($tabs as $k => $l) $h .= '<a href="' . e(url('/admin/comments', ['status' => $k])) . '"' . ($k === $st ? ' aria-current="page"' : '') . ">$l (" . ($n[$k] ?? 0) . ')</a>'; $h .= '</div>';
-    $r = rows('SELECT c.*, p.title, p.slug FROM comments c JOIN posts p ON p.id=c.post_id WHERE c.status=? ORDER BY c.id DESC LIMIT 25 OFFSET ' . ($pg - 1) * 25, [$st]);
+    $r = rows('SELECT c.*, p.title, p.slug, p.type FROM comments c JOIN posts p ON p.id=c.post_id WHERE c.status=? ORDER BY c.id DESC LIMIT 25 OFFSET ' . ($pg - 1) * 25, [$st]);
     foreach ($r as $c) $h .= '<div class="a1 crow"><input type="checkbox" name="id[]" value="' . $c['id'] . '" aria-label="Select comment by ' . e($c['author']) . '"><div><small><b>' . e($c['author']) . '</b> ' . e($c['email']) . ' <span class="dim">' . e($c['ip']) . '</span><br>on <a href="' . e(post_url($c)) . ($st === 'approved' ? '#c' . $c['id'] : '') . '">' . e($c['title']) . '</a>, ' . e(when($c['created_at'])) . ' - <a href="' . e(url('/admin/comments/' . $c['id'])) . '">Edit</a></small>' . render_comment($c['body']) . '</div></div>';
     if (!$r) $h .= '<div class="a1">Nothing here.</div>';
     else { $h .= '<div class="head act2"><label class="s"><input type="checkbox" data-all> Select all</label>'; foreach (['approved' => 'Approve', 'pending' => 'Hold', 'spam' => 'Spam'] as $k => $l) if ($k !== $st) $h .= "<button class=\"btn\" name=\"do\" value=\"$k\">$l</button>"; $h .= '<span class="sp"></span>' . del_btn('the selected comments') . '</div>'; }
     cp('Comments', '<form class="box" method="post" action="' . e(url('/admin/comments', ['status' => $st])) . '"><div class="cat"><h2>Comments</h2></div>' . csrf_field() . $h . ($pages > 1 ? '<div class="a2 foot"><span></span>' . pager($pg, $pages, fn($n) => url('/admin/comments', ['status' => $st, 'page' => $n])) . '</div>' : '') . '</form>');
 }
 function comment_edit(int $id, bool $w): void {
-    $c = row('SELECT c.*, p.title, p.slug FROM comments c JOIN posts p ON p.id=c.post_id WHERE c.id=?', [$id]) ?? fail(404, 'That comment does not exist.'); $err = [];
+    $c = row('SELECT c.*, p.title, p.slug, p.type FROM comments c JOIN posts p ON p.id=c.post_id WHERE c.id=?', [$id]) ?? fail(404, 'That comment does not exist.'); $err = [];
     if ($w) {
         if (post('do') === 'delete') { q('DELETE FROM comments WHERE id=?', [$id]); flash('Comment deleted.'); redirect(url('/admin/comments')); }
         if (post('author') === '' || post('body') === '') $err[] = 'The name and message cannot be blank.';

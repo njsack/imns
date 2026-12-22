@@ -104,7 +104,7 @@ function side_cats(): string {
 }
 function side_recent(): string {
     if (!on('comments_show')) return '';
-    $r = rows("SELECT c.id, c.author, c.created_at, p.title, p.slug FROM comments c JOIN posts p ON p.id=c.post_id WHERE c.status='approved' AND p.comment_mode<>'hidden' AND " . live('p') . ' ORDER BY c.created_at DESC, c.id DESC LIMIT 5');
+    $r = rows("SELECT c.id, c.author, c.created_at, p.title, p.slug, p.type FROM comments c JOIN posts p ON p.id=c.post_id WHERE c.status='approved' AND p.comment_mode<>'hidden' AND " . live('p', '') . ' ORDER BY c.created_at DESC, c.id DESC LIMIT 5');
     $h = ''; foreach ($r as $i => $c) $h .= '<li class="' . ($i % 2 ? 'a2' : 'a1') . '"><b>' . e($c['author']) . '</b> on <a href="' . e(post_url($c) . '#c' . $c['id']) . '">' . e($c['title']) . '</a><br><span class="dim">' . e(when($c['created_at'])) . '</span></li>';
     return box('Recent comments', '<ul class="rows">' . ($h ?: '<li class="a1">No comments yet.</li>') . '</ul>', 'recent');
 }

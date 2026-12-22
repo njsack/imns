@@ -15,6 +15,7 @@ function setting_groups(): array {
         'date_format' => ['select', 'Date format', 'm-d-Y', '', ['m-d-Y' => '12-31-2026', 'd-m-Y' => '31-12-2026', 'Y-m-d' => '2026-12-31', 'M j, Y' => 'Dec 31, 2026', 'j M Y' => '31 Dec 2026']],
         'time_format' => ['select', 'Time format', 'h:i A', '', ['h:i A' => '08:14 PM', 'H:i' => '20:14']],
         'week_start' => ['select', 'Calendar week starts on', '0', '', ['0' => 'Sunday', '1' => 'Monday']],
+        'revisions_keep' => ['number', 'Versions to keep per post', '25', 'Older ones are removed when you save. 0 keeps every version.'],
         'offline' => ['bool', 'Take the site offline', '0', 'Visitors see the message below. You can still browse while logged in.'],
         'offline_message' => ['area', 'Offline message', 'The board is down for maintenance. Please check back soon.', ''],
     ]],

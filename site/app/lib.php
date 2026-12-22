@@ -2,7 +2,7 @@
 declare(strict_types=1);
 /* Core helpers: database, settings, sessions, URLs, dates. */
 
-const IMNS_VERSION = '1.0.4';
+const IMNS_VERSION = '1.1.0';
 define('ROOT', dirname(__DIR__));
 define('CONFIG_FILE', ROOT . '/config.php');
 define('UPLOADS', ROOT . '/public/uploads');
@@ -59,7 +59,7 @@ function url(string $p = '/', array $qs = []): string {
 }
 function full_url(string $p = '/'): string { return rtrim(setting('site_url'), '/') . $p; }
 function asset(string $f): string { return url("/assets/$f", ['v' => @filemtime(ROOT . "/public/assets/$f") ?: null]); }
-function post_url(array $p): string { return url('/post/' . $p['slug']); }
+function post_url(array $p): string { return url((($p['type'] ?? 'post') === 'page' ? '/' : '/post/') . $p['slug']); }
 function redirect(string $to): never { header('Location: ' . $to, true, 303); exit; }
 function get(string $k): string { return is_string($_GET[$k] ?? null) ? trim($_GET[$k]) : ''; }
 function post(string $k): string { return is_string($_POST[$k] ?? null) ? trim(str_replace("\r\n", "\n", $_POST[$k])) : ''; }
@@ -71,7 +71,9 @@ function slugify(string $s): string {
 }
 function unique_slug(string $table, string $want, int $id = 0): string {
     $s = $base = slugify($want);
-    for ($i = 2; val("SELECT 1 FROM $table WHERE slug=? AND id<>?", [$s, $id]); $i++) $s = "$base-$i";
+    // Pages live at the top level, so they must not take the name of a built-in address.
+    $taken = fn($s) => $table === 'posts' && in_array($s, ['admin', 'assets', 'uploads', 'post', 'posts', 'page', 'category', 'tag', 'comment', 'vote', 'index'], true);
+    for ($i = 2; $taken($s) || val("SELECT 1 FROM $table WHERE slug=? AND id<>?", [$s, $id]); $i++) $s = "$base-$i";
     return $s;
 }
 
@@ -104,14 +106,18 @@ function user(): ?array {
     static $u = false;
     if ($u === false) {
         $u = empty($_SESSION['uid']) ? null : row('SELECT * FROM users WHERE id=?', [$_SESSION['uid']]);
-        if ($u && !hash_equals($_SESSION['pw'] ?? '', substr(hash('sha256', $u['password']), 0, 20))) $u = null;
+        if ($u && !hash_equals($_SESSION['pw'] ?? '', login_print($u))) $u = null;
     }
     return $u;
 }
-function log_in(array $u): void { session_regenerate_id(true); $_SESSION['uid'] = $u['id']; $_SESSION['pw'] = substr(hash('sha256', $u['password']), 0, 20); unset($_SESSION['csrf']); }
+/** Changing the password or two-factor login changes this, which logs out every other session. */
+function login_print(array $u): string { return substr(hash('sha256', $u['password'] . $u['totp_secret']), 0, 20); }
+function log_in(array $u): void { session_regenerate_id(true); $_SESSION['uid'] = $u['id']; $_SESSION['pw'] = login_print($u); unset($_SESSION['csrf'], $_SESSION['twofa']); }
 function owner(): array { static $o = null; return $o ??= row('SELECT * FROM users ORDER BY id LIMIT 1'); }
 
 function fail(int $code, string $msg): never {
+    global $path, $method;
+    if ($code === 404 && $method === 'GET' && !str_starts_with($path, '/admin')) try_redirect($path);
     http_response_code($code);
     if (str_contains($_SERVER['HTTP_ACCEPT'] ?? '', 'application/json')) { header('Content-Type: application/json'); exit(json_encode(['error' => $msg])); }
     $title = $code === 404 ? 'Not found' : 'Message from the board';

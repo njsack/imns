@@ -21,6 +21,11 @@ function copy(t,b){const old=b.textContent,done=m=>{b.textContent=m;setTimeout((
 window.imns={colors,copy};
 colors(document);
 all('[data-pv]',b=>{const r=b.closest('tr').nextElementSibling;b.onclick=()=>{r.hidden=!r.hidden;b.setAttribute('aria-expanded',!r.hidden)}});
+// Hosted captchas: match the page's light or dark mode, then load the provider's script
+all('.captcha[data-src]',c=>{
+  const t=document.documentElement.dataset.theme,dark=t?t=='dark':matchMedia('(prefers-color-scheme: dark)').matches;
+  c.firstElementChild.dataset.theme=dark?'dark':'light';
+  const s=document.createElement('script');s.src=c.dataset.src;s.async=true;document.head.append(s)});
 all('[data-newcap]',b=>b.onclick=()=>{const i=b.parentNode.querySelector('img');i.src=i.src.replace(/\?.*/,'')+'?r='+Math.random();$('cap').value='';$('cap').focus()});
 const m=$('msg');
 if(m){

@@ -15,7 +15,8 @@ function captcha_type(): string {
 function captcha_field(): string {
     $t = captcha_type();
     if ($t === 'none') return '';
-    if (isset(CAPTCHA_HOSTS[$t])) return '<div class="captcha"><div class="' . CAPTCHA_HOSTS[$t][1] . '" data-sitekey="' . e(setting('captcha_site_key')) . '"></div><script src="' . CAPTCHA_HOSTS[$t][0] . '" async defer></script></div>';
+    // site.js sets the widget's light or dark theme to match the page, then loads the provider's script
+    if (isset(CAPTCHA_HOSTS[$t])) return '<div class="captcha" data-src="' . e(CAPTCHA_HOSTS[$t][0]) . '"><div class="' . CAPTCHA_HOSTS[$t][1] . '" data-sitekey="' . e(setting('captcha_site_key')) . '"></div></div>';
     if ($t === 'question') {
         $q = pairs(setting('captcha_questions')); $i = array_rand($q); $_SESSION['captcha'] = $q[$i][1];
         return '<p class="captcha"><label for="cap"><b>' . e($q[$i][0]) . '</b></label><br><input id="cap" name="cap" autocomplete="off" required></p>';

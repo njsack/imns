@@ -4,7 +4,7 @@ declare(strict_types=1);
 start_session();
 header('X-Frame-Options: DENY');
 $err = []; $show = ''; $have = (bool)config(); $exists = $have && val("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name='users'");
-$need = array_filter(['pdo_mysql', 'mbstring', 'dom', 'fileinfo', 'gd'], fn($x) => !extension_loaded($x));
+$need = array_filter(['pdo_mysql', 'mbstring', 'dom', 'fileinfo', 'gd', 'openssl'], fn($x) => !extension_loaded($x));
 if ($method === 'POST') {
     if (!hash_equals(csrf(), post('csrf'))) $err[] = 'Your session expired. Try again.';
     if ($need) $err[] = 'Install the missing PHP extensions first.';
@@ -25,6 +25,7 @@ if ($method === 'POST') {
         if (!in_array(post('timezone'), DateTimeZone::listIdentifiers(), true)) $err[] = 'Pick a time zone.';
         if (!$err) {
             if (!$exists) foreach (array_filter(array_map('trim', explode(";\n", (string)file_get_contents(__DIR__ . '/schema.sql')))) as $sql) db()->exec(rtrim($sql, ';'));
+            migrate();
             foreach (['site_name' => post('site_name'), 'tagline' => post('tagline'), 'timezone' => post('timezone'), 'admin_email' => post('email'), 'site_url' => rtrim(post('site_url'), '/')] as $k => $v) save_setting($k, $v);
             require __DIR__ . '/seed.php';
             db()->beginTransaction();
