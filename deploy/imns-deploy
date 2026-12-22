@@ -1,0 +1,70 @@
+#!/bin/bash
+# Puts the main branch of the GitHub repository live. Installed to /usr/local/sbin by install.sh.
+# This copy is never updated from the repository by itself, so a push can change the blog but not what root runs here.
+set -euo pipefail
+CONF=/etc/imns-deploy; STATE="${IMNS_STATE:-/var/lib/imns-deploy}"; REPO="$STATE/repo"
+[ "$(id -u)" = 0 ] || { echo "Run this with sudo."; exit 1; }
+[ -f "$CONF/config" ] && . "$CONF/config"
+D="${IMNS_DIR:?Run install.sh first}"; S="$D/site"; PARTS="app bin public/assets public/index.php"
+export GIT_SSH_COMMAND="ssh -i $CONF/key -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$CONF/known_hosts -o ConnectTimeout=15"
+g() { git -C "$REPO" "$@"; }
+get() { cat "$STATE/$1" 2>/dev/null || true; }
+exec 9>"$STATE/lock"; flock -n 9 || { echo "Another deploy is running."; exit 0; }
+
+tree() { mkdir -p "$2"; g archive "$1" site | tar x -C "$2"; }
+drift() { local p; for p in $PARTS; do diff -rq "$1/$p" "$S/$p" 2>&1 || true; done | sed "s#$1/#repository: #; s#$S/#server: #"; }
+swap() { local p; for p in $PARTS; do mv "$S/$p" "$S/$p.old" && mv "$S/$p.new" "$S/$p" || return 1; done; }
+unswap() { local p; for p in $PARTS; do [ -e "$S/$p.old" ] || continue; [ ! -e "$S/$p" ] || mv "$S/$p" "$S/$p.new"; mv "$S/$p.old" "$S/$p"; done; }
+clean() { local p; for p in $PARTS; do rm -rf "${S:?}/$p.new" "${S:?}/$p.old"; done; }
+healthy() {
+  local out; sleep 3
+  out=$(cd "$D" && docker compose exec -T php sh -c 'SCRIPT_FILENAME=/srv/imns/public/index.php SCRIPT_NAME=/index.php REQUEST_URI=/ REQUEST_METHOD=GET SERVER_PROTOCOL=HTTP/1.1 REMOTE_ADDR=127.0.0.1 HTTP_USER_AGENT=deploy-bot cgi-fcgi -bind -connect 127.0.0.1:9000' 2>/dev/null) || return 1
+  grep -q '</html>' <<<"$out" && ! grep -qE '^Status: 5(00|02|04)' <<<"$out"
+}
+deploy() {
+  local sha=$1 t n out p; t=$(mktemp -d "$STATE/work.XXXXXX") || return 1; tree "$sha" "$t" || return 1; n="$t/site"
+  # Mounted at the usual path because PHP is only allowed to read there.
+  out=$(docker run --rm --network none -v "$n:/srv/imns:ro" --entrypoint sh imns-php:local -c 'find /srv/imns -name "*.php" -exec php -l {} \;' 2>&1) || true
+  if ! grep -q '^No syntax errors' <<<"$out" || grep -vq '^No syntax errors' <<<"$(grep . <<<"$out")"; then
+    grep -v '^No syntax errors' <<<"$out" || true; echo "The new code did not pass the PHP check. Nothing was changed."; rm -rf "$t"; return 1; fi
+  if [ "$(grep 'const DB_VERSION' "$n/app/migrate.php")" != "$(grep 'const DB_VERSION' "$S/app/migrate.php" 2>/dev/null)" ]; then
+    echo "This version changes the database. Backing up first."; "$D/backup.sh" || { echo "The backup failed. Nothing was changed."; rm -rf "$t"; return 1; }; fi
+  clean
+  for p in $PARTS; do { cp -r "$n/$p" "$S/$p.new" && chown -R root:root "$S/$p.new" && chmod -R u=rwX,go=rX "$S/$p.new"; } || { clean; rm -rf "$t"; echo "Copying failed. Nothing was changed."; return 1; }; done
+  rm -rf "$t"
+  if swap && healthy; then clean; return 0; fi
+  unswap; clean; echo "The site did not load with the new code, so the old code is back. See: cd $D && sudo docker compose logs php --tail 30"; return 1
+}
+put_live() {
+  local sha=$1 was; was=$(get live)
+  if deploy "$sha"; then echo "$was" > "$STATE/previous"; echo "$sha" > "$STATE/live"; : > "$STATE/skip"; echo "Live: $(g log -1 --format='%h %s' "$sha")"
+  else echo "$sha" > "$STATE/skip"; return 1; fi
+}
+
+case "${1:-}" in
+--auto)
+  live=$(get live); [ -n "$live" ] || { echo "Run 'sudo imns-deploy' once by hand first."; exit 1; }
+  sha=$(g ls-remote origin refs/heads/main | cut -f1); [ -n "$sha" ] || exit 1
+  if [ "$sha" = "$live" ] || [ "$sha" = "$(get skip)" ]; then exit 0; fi
+  g fetch -q origin main
+  t=$(mktemp -d "$STATE/work.XXXXXX"); tree "$live" "$t"; d=$(drift "$t/site"); rm -rf "$t"
+  if [ -n "$d" ]; then echo "Files were edited on the server since the last deploy. Not overwriting them:"; echo "$d"; echo "Run 'sudo imns-deploy' to look and decide."; echo "$sha" > "$STATE/skip"; exit 1; fi
+  put_live "$sha" ;;
+"")
+  g fetch -q origin main; sha=$(g rev-parse origin/main)
+  t=$(mktemp -d "$STATE/work.XXXXXX"); tree "$sha" "$t"; d=$(drift "$t/site"); rm -rf "$t"
+  echo "Newest on GitHub: $(g log -1 --format='%h %s' "$sha")"
+  if [ -z "$d" ]; then echo "$sha" > "$STATE/live"; : > "$STATE/skip"; echo "The server already has exactly this."; exit 0; fi
+  echo "Differences:"; echo "$d" | sed 's/^/  /'
+  read -rp "Make the server match GitHub? [y/N] " a; [ "$a" = y ] || exit 1
+  if [ -z "$(get live)" ]; then b="$D/backups/site-before-github-$(date +%Y%m%d-%H%M%S).tar.gz"; mkdir -p "$D/backups"; tar czf "$b" -C "$D" --exclude=site/public/uploads site; echo "Saved the current code to $b"; fi
+  put_live "$sha" ;;
+--back)
+  p=$(get previous); bad=$(get live); [ -n "$p" ] || { echo "There is no earlier deploy to go back to."; exit 1; }
+  deploy "$p" || exit 1; echo "$p" > "$STATE/live"; : > "$STATE/previous"; echo "$bad" > "$STATE/skip"
+  echo "Back to: $(g log -1 --format='%h %s' "$p")"; echo "It stays there until something newer reaches main." ;;
+--on) systemctl enable --now imns-deploy.timer; echo "Automatic deploys are on." ;;
+--off) systemctl disable --now imns-deploy.timer; echo "Automatic deploys are off." ;;
+--status) l=$(get live); [ -n "$l" ] && echo "Live: $(g log -1 --format='%h %s (%cr)' "$l")"; k=$(get skip); [ -z "$k" ] || echo "Not deployed: $(g log -1 --format='%h %s' "$k" 2>/dev/null || echo "$k")"; systemctl is-active imns-deploy.timer || true; journalctl -u imns-deploy -n 15 --no-pager ;;
+*) echo "Usage: sudo imns-deploy [--status | --back | --on | --off]"; exit 1 ;;
+esac

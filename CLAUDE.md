@@ -61,4 +61,6 @@ Docker and Caddy settings should not need to change for any of this.
 
 ## Deploy
 
-On the server, with this repository cloned outside `~/docker/imns`: `git pull && ./deploy.sh`. It lists what will change, backs up the code and database, and prints how to go back. It does not touch `compose.yaml`, `php/` or `site/config.php`.
+The server checks `main` every minute and puts it live by itself, so **anything pushed or merged to `main` is in production about a minute later**. Work on a branch and open a pull request. Merge only when the change has been tried.
+
+A deploy covers `site/app`, `site/bin`, `site/public/assets` and `site/public/index.php`. Changes to `compose.yaml`, `php/` or the shell scripts have to be copied to the server by hand. See `docs/deploy.md`.
