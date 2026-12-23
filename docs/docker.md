@@ -1,61 +1,70 @@
-# IMNS
+# Running IMNS in Docker
 
-## How it fits in
-
-| Part | Where | Reachable from |
-|---|---|---|
-| Caddy + Authelia | `~/docker/proxy` | the internet, at https://imns.dev |
-| PHP-FPM 8.3 | `~/docker/imns` (built from `php/Dockerfile`) | Caddy only, on `proxy-imns` |
-| MariaDB 11.4 | `~/docker/imns` | PHP only, on a network with no way out |
-
-- Caddy serves `site/public` and `uploads` directly (read-only) and sends every other request to PHP.
-- `/admin` (the control panel and its login form) also requires your Authelia login (password + passkey), on top of IMNS's own login and two-factor.
-- No new ports are opened on the host.
-
-Run compose commands for this stack with **sudo**: the `secrets` folder is readable by root only.
+You need a Linux machine with [Docker](https://docs.docker.com/engine/install/) and its Compose plugin. For a public blog you also need a domain.
 
 ## Install
 
+In the folder you downloaded:
+
 ```bash
-docker network create proxy-imns            # once; shared by Caddy and PHP
-cd ~/docker/imns
-sudo ./setup.sh                           # creates secrets, uploads, backups; sets permissions
-sudo docker compose up -d --build
-sudo docker compose ps                    # php and db should say "healthy" within a minute
+sudo ./setup.sh
 ```
 
-Then, in `~/docker/proxy`:
+It asks how people will reach the blog, makes the passwords, starts everything and prints a link. Open the link to name the blog and make your account. The link holds a setup code, so nobody else can run the installer in the meantime.
 
-1. Add the IMNS volumes and the `proxy-imns` network to Caddy (already in the updated `compose.yaml`).
-2. Add the IMNS site block to the `Caddyfile` (`www.{$DOMAIN}` and `{$DOMAIN}`).
-3. Add `imns.dev` to Authelia's admin rule in `authelia/config/configuration.yml`, then `docker restart authelia`.
-4. Recreate Caddy so it picks up the new network and folders (your public sites blink for a few seconds):
+| Your answer | What you get |
+|---|---|
+| My own domain | Everything, including a web server (Caddy) that gets and renews the HTTPS certificate. Point the domain at the server and open ports 80 and 443 first. |
+| Through a web server I already run | PHP and the database only. Continue with "Behind your own web server". |
+| Only on this machine | A trial at http://localhost:8080 that nobody else can reach. |
 
-   ```bash
-   cd ~/docker/proxy
-   docker compose up -d caddy
-   docker exec caddy caddy validate --config /etc/caddy/Caddyfile
-   ```
+Changed your mind? Run it again and pick "Change the address". Your content stays.
 
-5. DNS: A records for `imns.dev` and `www.imns.dev` pointing to your server.
+Use **sudo** for every compose command here: the `secrets` folder is readable by root only.
 
-## First run (setup lock)
+## What runs
 
-Until the IMNS admin account exists, anyone who reaches the site could run its installer. For a new install or an empty database, first put the **whole site** behind Authelia: in the `{$DOMAIN}` block of the Caddyfile, add `import authelia` as the first line inside `route {`, then reload Caddy.
+| Part | Job | Reachable from |
+|---|---|---|
+| `web` (Caddy) | Serves styles and images, sends the rest to PHP. Not there if you use your own web server. | the internet |
+| `php` | The blog | the web server only, on the `proxy-imns` network |
+| `db` (MariaDB 11.4) | The content | PHP only, on a network with no way out |
 
-1. Open https://imns.dev. You should get the Authelia login first. On a private window or another device, confirm that strangers get the login page too, never the installer.
-2. Log in to Authelia, run the IMNS installer, create your account and turn on IMNS's two-factor login.
-3. Remove that line again, then reload:
+Your content is in the database and `uploads`. Your passwords are in `secrets`, and your settings from setup in `.env` and `site/config.php`. An update never touches these.
 
-   ```bash
-   docker exec caddy caddy reload --config /etc/caddy/Caddyfile
-   ```
+## Behind your own web server
 
-The blog is now public; `/admin` stays behind Authelia.
+Setup created a Docker network called `proxy-imns`. Your web server's container needs that network and two read-only folders. In its compose file:
 
-## Log in with Authelia only
+```yaml
+services:
+  caddy:
+    networks:
+      - proxy-imns
+    volumes:
+      - /path/to/imns/site/public:/srv/imns/public:ro
+      - /path/to/imns/uploads:/srv/imns/public/uploads:ro
 
-By default you log in twice: to Authelia, then to IMNS. To skip the second one:
+networks:
+  proxy-imns:
+    external: true
+```
+
+For Caddy, start from `deploy/Caddyfile.example`. For another web server, copy what it does:
+
+- Serve `/assets/` and `/uploads/` as files. From `/uploads/`, serve only images.
+- Send every other request to `imns-php:9000` as FastCGI, with `/srv/imns/public/index.php` as the script.
+- Refuse any address with a part that starts with a dot.
+- Remove every `Remote-*` header a visitor sends.
+- Allow requests of up to 12 MB.
+
+Attach nothing else to `proxy-imns`: whatever is on it can talk to PHP directly.
+
+## An extra login in front of the control panel
+
+IMNS has its own login with two-factor. If you run Authelia or something like it, you can put `/admin` behind it as well; `deploy/Caddyfile.example` shows how. You then log in twice, unless you turn on external login.
+
+### Log in with Authelia only
 
 1. In the IMNS site block of your `Caddyfile`, add this as the first line inside `route {`, above `import authelia @panel`. Without it, visitors could send their own username.
 
@@ -77,20 +86,27 @@ By default you log in twice: to Authelia, then to IMNS. To skip the second one:
 
 Authelia is then the only lock on the control panel, and its own session times decide how often you log in. Your IMNS password and two-factor login stay saved for when you switch back.
 
-**Locked out?** Add `'auth' => 'internal',` to the list in `~/docker/imns/site/config.php`. The IMNS login is back within seconds.
+**Locked out?** Add `'auth' => 'internal',` to the list in `site/config.php`. The IMNS login is back within seconds.
 
 ## Backups
 
+Setup offers to make one every night. By hand:
+
 ```bash
-cd ~/docker/imns
 sudo ./backup.sh
-sudo cp systemd/imns-backup.* /etc/systemd/system/
+```
+
+To turn on nightly backups later, run this in the IMNS folder:
+
+```bash
+sed "s~@DIR@~$PWD~" systemd/imns-backup.service | sudo tee /etc/systemd/system/imns-backup.service >/dev/null
+sudo cp systemd/imns-backup.timer /etc/systemd/system/
 sudo systemctl daemon-reload && sudo systemctl enable --now imns-backup.timer
 ```
 
-Each file holds the database, uploads and secrets, so it is as sensitive as the server itself. Copy them to another machine, encrypted. The newest 14 are kept.
+Each file in `backups` holds the database, uploads and secrets, so it is as sensitive as the server itself. Copy them to another machine, encrypted. The newest 14 are kept.
 
-**Restore** on a fresh install, before opening the site: unpack the backup, put `uploads` and `secrets` in place *before the first start*, run `sudo ./setup.sh` and `sudo docker compose up -d --build`, then:
+**Restore** on a fresh install, before opening the site: unpack the backup, put `uploads` and `secrets` in place *before the first start*, run `sudo ./setup.sh`, then:
 
 ```bash
 sudo docker compose exec -T db sh -c 'MYSQL_PWD="$(cat /run/secrets/db_password)" mariadb -u imns imns' < imns.sql
@@ -100,14 +116,21 @@ Try a restore once, before you need it.
 
 ## Updates
 
-- **PHP and MariaDB security fixes, monthly:** `sudo docker compose build --pull --no-cache php && sudo docker compose pull db && sudo docker compose up -d`
-- **New blog version:** back up, replace `site/app`, `site/bin` and `site/public/assets`, run `sudo ./setup.sh`, then `sudo docker compose restart php`. Keep `site/config.php`.
-- Arcane will list this stack, but because `secrets` is root-only, update it from the terminal with the commands above.
+IMNS never updates itself. When there is a new release:
+
+1. Back up: `sudo ./backup.sh`
+2. Get the new files into the same folder. If you used git, that is `sudo git pull`. Otherwise unpack the new release over the old one. Neither touches your content, passwords or settings.
+3. Run `sudo ./setup.sh` and pick 1. Database changes run by themselves.
+
+To pick up security fixes for PHP, MariaDB and Caddy, do this monthly:
+
+```bash
+sudo docker compose build --pull --no-cache php && sudo docker compose pull --ignore-buildable && sudo docker compose up -d
+```
 
 ## Everyday commands
 
 ```bash
-cd ~/docker/imns
 sudo docker compose logs -f php
 sudo docker compose exec php php /srv/imns/bin/reset-password.php yourusername
 sudo docker compose exec php php /srv/imns/bin/disable-2fa.php yourusername
@@ -115,8 +138,10 @@ sudo docker compose exec php php /srv/imns/bin/disable-2fa.php yourusername
 
 ## Troubleshooting
 
-- **Every comment shows the same address:** visitors' addresses are being rewritten before Caddy sees them. Caddy is the edge here and Docker keeps real IPv4 addresses, so this should not happen; if it does, check for rootless Docker or a proxy/tunnel in front.
+- **The browser warns about the certificate:** the domain does not lead to this server yet, or ports 80 and 443 are closed. `sudo docker compose logs web` says which.
+- **Lost the setup code:** it is in `site/config.php`, and `sudo ./setup.sh` prints it again until you have made your account.
+- **Every comment shows the same address:** visitors' addresses are being rewritten before Caddy sees them. Check for rootless Docker, or for a proxy or tunnel in front.
 - **502 from Caddy:** Caddy is not on `proxy-imns`, or PHP is not healthy yet (`sudo docker compose ps`).
-- **404 on styles and images:** Caddy's two IMNS volumes are missing or point to the wrong folder. Check with `docker exec caddy ls /srv/imns/public`.
-- **Comment emails** are not set up. PHP here has no mail program, so leave "Email me about new comments" off.
+- **404 on styles and images, with your own Caddy:** its two IMNS volumes are missing or point to the wrong folder. Check with `docker exec caddy ls /srv/imns/public`.
+- **Email** is off until you set it up under Site options > Email. PHP here has no mail program and does not need one: IMNS talks to mail servers itself. Internal sending only works if your connection allows outgoing port 25.
 - **Failed IMNS logins** are logged by PHP as `IMNS: failed login from <ip>` (`sudo docker compose logs php`).

@@ -152,20 +152,48 @@ function poll_html(array $p, string $where): string {
 }
 
 /* ---- Who's online ---- */
+/** Crawlers by the name they give themselves. Only names from this list are ever shown, never what the visitor sent. */
+const CRAWLERS = ['Googlebot' => 'Googlebot', 'GoogleOther' => 'GoogleOther', 'bingbot' => 'Bingbot', 'DuckDuckBot' => 'DuckDuckBot', 'YandexBot' => 'YandexBot', 'Baiduspider' => 'Baiduspider', 'Applebot' => 'Applebot', 'Slurp' => 'Yahoo Slurp', 'Qwant' => 'Qwantbot', 'SeznamBot' => 'SeznamBot', 'PetalBot' => 'PetalBot',
+    'GPTBot' => 'GPTBot', 'OAI-SearchBot' => 'OAI-SearchBot', 'ChatGPT-User' => 'ChatGPT', 'ClaudeBot' => 'ClaudeBot', 'Claude-' => 'Claude', 'Perplexity' => 'PerplexityBot', 'Amazonbot' => 'Amazonbot', 'Bytespider' => 'Bytespider', 'meta-external' => 'Meta crawler', 'CCBot' => 'Common Crawl', 'archive.org_bot' => 'Internet Archive',
+    'AhrefsBot' => 'AhrefsBot', 'SemrushBot' => 'SemrushBot', 'MJ12bot' => 'MJ12bot', 'DotBot' => 'DotBot', 'facebookexternalhit' => 'Facebook preview', 'Discordbot' => 'Discord preview', 'Slackbot' => 'Slack preview', 'TelegramBot' => 'Telegram preview', 'Twitterbot' => 'X preview', 'LinkedInBot' => 'LinkedIn preview', 'WhatsApp' => 'WhatsApp preview', 'Mastodon' => 'Mastodon preview',
+    'UptimeRobot' => 'UptimeRobot', 'curl/' => 'curl', 'Wget' => 'Wget', 'python' => 'A Python script', 'Go-http-client' => 'A Go program'];
+function crawler(string $ua): string {
+    foreach (CRAWLERS as $k => $n) if (stripos($ua, $k) !== false) return $n;
+    return trim($ua) === '' || preg_match('/(?<!cu)bot\b|crawl|spider|monitor/i', $ua) ? 'Unknown crawler' : ''; // Cubot is a phone
+}
+/** Notes who is here. A crawler takes one row however many addresses it uses. */
 function track(): void {
-    if (preg_match('/bot|crawl|spider|slurp|curl|wget|python|monitor/i', $_SERVER['HTTP_USER_AGENT'] ?? 'bot')) return;
-    q('REPLACE INTO online (visitor, user_id, seen) VALUES (?,?,?)', [visitor('online'), user()['id'] ?? null, now()]);
+    $bot = user() ? '' : crawler($_SERVER['HTTP_USER_AGENT'] ?? '');
+    q('REPLACE INTO online (visitor, user_id, seen, bot) VALUES (?,?,?,?)', [$bot !== '' ? hash('sha256', "bot|$bot") : visitor('online'), user()['id'] ?? null, now(), $bot]);
     if (random_int(1, 20) === 1) q('DELETE FROM online WHERE seen<?', [now(-86400)]);
 }
+/** A nickname for a guest. It changes every day and says nothing about who they are. */
+function guest_name(string $visitor, array $taken): string {
+    $a = ['Sleepy', 'Curious', 'Idle', 'Forked', 'Verbose', 'Quiet', 'Recursive', 'Mounted', 'Static', 'Patched', 'Rootless', 'Nested', 'Portable', 'Cached', 'Threaded', 'Compiled', 'Detached', 'Stable', 'Lazy', 'Atomic', 'Buffered', 'Headless', 'Hardened', 'Upstream'];
+    $b = ['Daemon', 'Kernel', 'Process', 'Penguin', 'Shell', 'Pipe', 'Socket', 'Inode', 'Cron Job', 'Symlink', 'Tarball', 'Makefile', 'Semicolon', 'Pointer', 'Packet', 'Terminal', 'Regex', 'Commit', 'Mutex', 'Semaphore', 'Swapfile', 'Hashbang', 'Runlevel', 'Module'];
+    $n = hexdec(substr(hash_hmac('sha256', "$visitor|" . substr(now(), 0, 10), (string)config('app_key')), 0, 8));
+    for ($i = 0; $i < 576; $i++) { $k = ($n + $i) % 576; $name = $a[intdiv($k, 24)] . ' ' . $b[$k % 24]; if (!in_array($name, $taken, true)) break; }
+    return $name;
+}
 function online_box(): string {
-    $on = rows('SELECT o.user_id, u.display_name FROM online o LEFT JOIN users u ON u.id=o.user_id WHERE o.seen>?', [now(-900)]);
+    $on = rows("SELECT o.visitor, o.user_id, u.display_name FROM online o LEFT JOIN users u ON u.id=o.user_id WHERE o.seen>? AND o.bot='' ORDER BY o.visitor", [now(-900)]);
     $m = array_unique(array_filter(array_column($on, 'display_name'))); $g = count(array_filter($on, fn($x) => !$x['user_id'])); $n = count($m) + $g;
+    $lines = $m ? ['<b class="adm">' . implode('</b>, <b class="adm">', array_map('e', $m)) . '</b>'] : [];
+    if (on('online_names') && $g) {
+        $me = user() ? '' : visitor('online'); $ids = array_column(array_filter($on, fn($x) => !$x['user_id']), 'visitor');
+        if (in_array($me, $ids, true)) $ids = array_merge([$me], array_diff($ids, [$me])); // yours first, so it stays the same and is always listed
+        $names = $h = []; foreach (array_slice($ids, 0, 20) as $v) { $names[] = $w = guest_name($v, $names); $h[] = $v === $me ? "<b>$w</b> (you)" : $w; }
+        $lines[] = 'Guests: ' . implode(', ', $h) . ($g > 20 ? ' and ' . number_format($g - 20) . ' more' : '');
+    }
+    if (!$lines) $lines[] = 'No members online right now.';
+    if (on('online_bots') && ($bots = rows("SELECT bot, seen FROM online WHERE bot<>'' AND seen>? ORDER BY seen DESC", [now(-86400)])))
+        $lines[] = 'Crawlers in the last day: ' . implode(', ', array_map(fn($x) => e($x['bot']) . ($x['seen'] > now(-900) ? ' (here now)' : ''), $bots));
     if ($n > (int)setting('online_max')) { save_setting('online_max', (string)$n); save_setting('online_max_at', now()); }
     $pc = val('SELECT COUNT(*) FROM posts p WHERE ' . live('p')); $cc = val("SELECT COUNT(*) FROM comments WHERE status='approved'");
     $who = val("SELECT COUNT(DISTINCT author) FROM comments WHERE status='approved' AND user_id IS NULL");
     $new = val("SELECT author FROM comments WHERE status='approved' AND user_id IS NULL GROUP BY author ORDER BY MIN(id) DESC LIMIT 1");
     $s = fn($n, $w) => number_format((int)$n) . " $w" . ((int)$n === 1 ? '' : 's');
     return '<section class="box" id="online"><div class="cat">What\'s going on?</div><div class="head">Currently active: ' . $n . ' (' . $s(count($m), 'member') . ' and ' . $s($g, 'guest') . ')</div><div class="row"><div class="a2"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#6d86b7" stroke="#1f2f57" d="M3 21c0-7 4-9 9-9s9 2 9 9z"/><circle cx="12" cy="8" r="5" fill="#ff9a4a" stroke="#1f2f57"/></svg></div><div class="a1">'
-        . (setting('online_max_at') ? 'Most users ever online was ' . e(setting('online_max')) . ', on ' . e(fmt(setting('online_max_at'), setting('date_format'))) . ' at ' . e(fmt(setting('online_max_at'), setting('time_format'))) . '.<br>' : '') . ($m ? '<b class="adm">' . implode('</b>, <b class="adm">', array_map('e', $m)) . '</b>' : 'No members online right now.')
+        . (setting('online_max_at') ? 'Most users ever online was ' . e(setting('online_max')) . ', on ' . e(fmt(setting('online_max_at'), setting('date_format'))) . ' at ' . e(fmt(setting('online_max_at'), setting('time_format'))) . '.<br>' : '') . implode('<br>', $lines)
         . '</div></div><div class="head">Blog statistics</div><div class="row"><div class="a2"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#6d86b7" stroke="#1f2f57" d="M3 12h5v9H3zM16 8h5v13h-5z"/><path fill="#ff9a4a" stroke="#1f2f57" d="M9.500 3h5v18h-5z"/></svg></div><div class="a1">Posts: ' . number_format((int)$pc) . ', Comments: ' . number_format((int)$cc) . ', Commenters: ' . number_format((int)$who) . ($new ? '<br>Welcome to our newest commenter, <b>' . e($new) . '</b>' : '') . '</div></div></section>';
 }

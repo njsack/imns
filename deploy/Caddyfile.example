@@ -1,3 +1,5 @@
+# For your own Caddy, with Authelia in front of the control panel. Set DOMAIN, or write your domain in its place.
+# No Authelia? Leave out the (authelia) block and the two @panel lines. Keep the request_header line.
 (common) {
 	log
 	header {

@@ -127,11 +127,13 @@ function settings_page(string $g, bool $save): void {
     if ($save && post('do') === 'test') { $r = captcha_ok(); flash($r === true ? 'Captcha passed. It works.' : $r, $r === true ? 'ok' : 'warn'); redirect(url("/admin/settings/$g")); }
     if ($save) {
         $new = [];
+        if ($g === 'email' && ($p = mail_providers()[post('smtp_provider')] ?? null) && $p['host'] !== '' && post('smtp_provider') !== setting('smtp_provider') && post('smtp_host') === setting('smtp_host') && $p['host'] !== setting('smtp_host'))
+            foreach (['host', 'port', 'secure', 'user'] as $k) $_POST["smtp_$k"] = $p[$k]; // the browser did not fill these in
         foreach ($fields as $k => $f) {
             [$type, $label] = $f; $v = post($k);
             if ($type === 'bool' || $type === 'check') $v = $v === '1' ? '1' : '0';
             elseif ($type === 'number') { if (!ctype_digit($v)) { $err[] = "$label needs a whole number."; continue; } $v = (string)min((int)$v, 1000000); }
-            elseif (($type === 'select' || $type === 'header') && !isset($f[4][$v])) continue;
+            elseif (in_array($type, ['select', 'header', 'provider'], true) && !isset($f[4][$v])) continue;
             elseif ($type === 'text' && mb_strlen($v) > ($f[4] ?? 1000)) { $err[] = "$label can have up to " . ($f[4] ?? 1000) . ' characters.'; continue; }
             elseif ($type === 'zone' && !in_array($v, DateTimeZone::listIdentifiers(), true)) { $err[] = 'Pick a time zone from the list.'; continue; }
             elseif ($type === 'secret' && $v === '') continue;
@@ -154,8 +156,12 @@ function settings_page(string $g, bool $save): void {
             unset($new['auth_mode'], $new['auth_user']);
         }
         if ($g === 'email' && setting('smtp_pass') !== '' && !isset($new['smtp_pass']) && isset($new['smtp_host']) && $new['smtp_host'] !== setting('smtp_host')) { $new['smtp_pass'] = ''; if ($new['smtp_host'] !== '' && $new['smtp_user'] !== '') $err[] = 'The mail server changed, so enter its password. The old one is not sent to a new server.'; }
+        if ($g === 'email' && ($new['mail_mode'] ?? 'off') !== 'off') {
+            if ($new['mail_mode'] === 'smtp' && ($new['smtp_host'] ?? '') === '') $err[] = 'Email stays off until you pick a provider or fill in the mail server.';
+            if (($new['mail_from'] ?? '') === '') $err[] = 'Email stays off until you fill in "Send from".';
+        }
         // Sent before saving, because afterwards there may be no working mail server or no notices at all.
-        if ($g === 'email') { $mv = array_filter($new, fn($v, $k) => (str_starts_with($k, 'smtp_') || $k === 'mail_from') && $v !== setting($k), ARRAY_FILTER_USE_BOTH); if (($new['notify_security'] ?? '1') === '0' && on('notify_security')) mail_last('Security notices were turned off.'); elseif ($mv) mail_last('The mail server settings were changed.'); }
+        if ($g === 'email') { $mv = array_filter($new, fn($v, $k) => ((str_starts_with($k, 'smtp_') && $k !== 'smtp_provider') || $k === 'mail_from' || $k === 'mail_mode') && $v !== setting($k), ARRAY_FILTER_USE_BOTH); if (($new['notify_security'] ?? '1') === '0' && on('notify_security')) mail_last('Security notices were turned off.'); elseif ($mv) mail_last('The mail server settings were changed.'); }
         $was = array_map('setting', array_combine(array_keys($new), array_keys($new))); $told = setting('admin_email');
         foreach ($new as $k => $v) save_setting($k, $v);
         if ($g === 'login' && array_diff_assoc($new, $was)) mail_security('Your login options were changed.');
@@ -169,6 +175,7 @@ function settings_page(string $g, bool $save): void {
         [$type, $label, , $help] = $f; $v = setting($k);
         $in = match ($type) {
             'text' => text_in($k, $v, 'maxlength="' . ($f[4] ?? 190) . '"'), 'header' => header_in($k, $v, $f[4]), 'check' => '<label class="yn"><input type="checkbox" id="f_' . $k . '" name="' . $k . '" value="1"' . ($v === '1' ? ' checked' : '') . '> ' . e($f[4]) . '</label>', 'area' => area_in($k, $v, $k === 'nav_menu' ? 7 : 4), 'bool' => bool_in($k, $v === '1'), 'select' => select_in($k, $v, $f[4]),
+            'provider' => str_replace('<select ', '<select data-presets="' . e(json_encode(mail_providers())) . '" ', select_in($k, $v, $f[4])) . '<p class="s dim" id="phint">' . e(mail_providers()[$v]['hint'] ?? '') . '</p>',
             'number' => text_in($k, $v, 'type="number" min="0" class="num"'), 'secret' => text_in($k, '', 'type="password" autocomplete="off" placeholder="' . ($v !== '' ? 'Saved' : 'Not set') . '"'),
             'zone' => select_in($k, $v, array_combine(DateTimeZone::listIdentifiers(), array_map(fn($z) => str_replace('_', ' ', $z), DateTimeZone::listIdentifiers()))) . '<p class="s dim">Local time now: ' . e(when(now())) . '</p>',
             'banner' => ($v ? '<img class="ban" src="' . e(url("/uploads/$v")) . '" alt="Current banner"><label class="yn"><input type="checkbox" name="' . $k . '_clear" value="1"> Remove it</label><br>' : '') . '<input id="f_' . $k . '" type="file" name="' . $k . '" accept="image/*">' };
