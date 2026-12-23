@@ -108,7 +108,7 @@ function comments_box(array $p): string {
 }
 /** Front page: who has replied and what was said last. The comments themselves are on the post's own page. */
 function comment_stats(array $p): string {
-    $st = comment_state($p); if (!$st['show']) return '';
+    $st = comment_state($p); if (!$st['show'] || !(on('stats_numbers') || on('stats_latest') || on('stats_active'))) return '';
     $cs = rows("SELECT id, author, email, user_id, body, created_at FROM comments WHERE post_id=? AND status='approved' ORDER BY id", [$p['id']]);
     $reply = $st['open'] ? '<a class="btn" href="' . e(post_url($p)) . '#reply">Reply</a>' : '';
     if (!$cs) return $st['open'] ? box('Comment stats', '<div class="a1 cstart"><span>No comments yet. Be the first to reply.</span>' . $reply . '</div>') : '';
@@ -116,10 +116,11 @@ function comment_stats(array $p): string {
     arsort($by); $n = count($cs); $max = max($by); $last = end($cs);
     $words = (int)preg_match_all('/\S+/u', implode(' ', array_column($cs, 'body'))); $week = count(array_filter($cs, fn($c) => $c['created_at'] > now(-7 * 86400)));
     $tile = fn($v, $l) => '<div class="a1"><b>' . $v . '</b>' . $l . '</div>';
-    $h = '<div class="ctiles">' . $tile(number_format($n), $n === 1 ? 'comment' : 'comments') . $tile(number_format(count($by)), count($by) === 1 ? 'person' : 'people') . $tile(number_format($week), 'this week') . $tile(number_format($words), $words === 1 ? 'word' : 'words') . '</div>';
+    $h = !on('stats_numbers') ? '' : '<div class="ctiles">' . $tile(number_format($n), $n === 1 ? 'comment' : 'comments') . $tile(number_format(count($by)), count($by) === 1 ? 'person' : 'people') . $tile(number_format($week), 'this week') . $tile(number_format($words), $words === 1 ? 'word' : 'words') . '</div>';
     $top = ''; foreach (array_slice($by, 0, 4, true) as $a => $k) $top .= '<li>' . avatar_comment($face[$a]) . '<div><b>' . e($a) . '</b><i style="width:' . round($k / $max * 100) . '%"></i></div><span>' . $k . '</span></li>';
     $said = trim(preg_replace(['~\[quote\b.*?\[/quote\]~is', '~\[code\b.*?\[/code\]~is', '~\[/?[a-z]+(?:=[^\]]*)?\]~i', '/\s+/u'], ['', '(code)', '', ' '], $last['body']));
-    $h .= '<div class="cpair"><div class="a2"><h3>Most active</h3><ul class="ctop">' . $top . '</ul></div><div class="a2"><h3>Latest reply</h3><p><b>' . e($last['author']) . '</b> <span class="dim">' . e(when($last['created_at'])) . '</span></p>' . ($said !== '' ? '<p class="csaid">' . e(mb_strlen($said) > 140 ? rtrim(cut($said, 140)) . '...' : $said) . '</p>' : '') . '<a href="' . e(post_url($p)) . '#c' . $last['id'] . '">Read this reply</a></div></div>';
+    $pair = (on('stats_active') ? '<div class="a2"><h3>Most active</h3><ul class="ctop">' . $top . '</ul></div>' : '') . (!on('stats_latest') ? '' : '<div class="a2"><h3>Latest reply</h3><p><b>' . e($last['author']) . '</b> <span class="dim">' . e(when($last['created_at'])) . '</span></p>' . ($said !== '' ? '<p class="csaid">' . e(mb_strlen($said) > 140 ? rtrim(cut($said, 140)) . '...' : $said) . '</p>' : '') . '<a href="' . e(post_url($p)) . '#c' . $last['id'] . '">Read this reply</a></div>');
+    if ($pair !== '') $h .= "<div class=\"cpair\">$pair</div>";
     return box('Comment stats', $h . '<div class="a1 act"><a class="btn" href="' . e(post_url($p)) . '#comments">Read the comments</a>' . $reply . '</div>');
 }
 function reply_form(array $p): string {
