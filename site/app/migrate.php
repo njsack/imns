@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 /* Database changes since 1.0. boot.php runs the missing ones by itself after an update; each step can safely run twice. */
-const DB_VERSION = 5;
+const DB_VERSION = 6;
 function has_column(string $t, string $c): bool { return (bool)val('SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name=? AND column_name=?', [$t, $c]); }
 function migrate(): void {
     if (!val("SELECT GET_LOCK('imns_migrate', 30)")) throw new RuntimeException('Another upgrade is running.');
@@ -56,6 +56,7 @@ function migrate(): void {
         // Comments that are already up count as announced, so nobody is emailed about old ones.
         if (!has_column('comments', 'announced')) { db()->exec('ALTER TABLE comments ADD announced TINYINT(1) NOT NULL DEFAULT 0'); q("UPDATE comments SET announced=1 WHERE status='approved'"); }
     }
+    if ($from < 6) save_setting('old_images', uploaded_images() ? '1' : '0'); // 1.8: images from before may hold hidden details
     save_setting('db_version', (string)DB_VERSION);
     q("SELECT RELEASE_LOCK('imns_migrate')")->fetchAll();
 }

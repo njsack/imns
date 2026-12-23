@@ -97,6 +97,7 @@ function dash(): void {
     $c = rows("SELECT c.*, p.title, p.slug, p.type FROM comments c JOIN posts p ON p.id=c.post_id WHERE c.status='pending' ORDER BY c.id DESC LIMIT 5");
     $out .= box('Waiting for approval', $c ? '<div class="rows">' . implode('', array_map(fn($x) => '<div class="a1 s"><b>' . e($x['author']) . '</b> on ' . e($x['title']) . ', ' . e(when($x['created_at'])) . '<br>' . e(cut($x['body'], 200)) . '<br><a href="' . e(url('/admin/comments/' . $x['id'])) . '">Review</a></div>', $c)) . '</div>' : '<div class="a1">Nothing is waiting.</div>', '', true);
     $warn = [];
+    if (on('old_images')) $warn[] = 'Older images may still show where a photo was taken. Open Images and press "Clean older images".';
     if (!is_writable(UPLOADS)) $warn[] = 'The folder public/uploads is not writable, so image and avatar uploads will fail.';
     if (is_writable(CONFIG_FILE)) $warn[] = 'config.php can be changed by the web server. Make it read-only: chmod 640 config.php and chown it to root.';
     if (!extension_loaded('gd')) $warn[] = 'The PHP gd extension is missing. The image captcha and avatar uploads need it.';
@@ -275,6 +276,7 @@ function editor_upload(): never { $r = store_media($_FILES['image'] ?? null); if
 function media_page(bool $w): void {
     if ($w) {
         if (post('do') === 'delete' && ($m = row('SELECT * FROM media WHERE id=?', [(int)post('id')]))) { @unlink(UPLOADS . '/' . basename($m['file'])); q('DELETE FROM media WHERE id=?', [$m['id']]); flash('Image deleted.'); }
+        elseif (post('do') === 'clean') clean_old_images();
         else { $r = store_media($_FILES['image'] ?? null); flash(is_string($r) ? $r : 'Image uploaded.', is_string($r) ? 'warn' : 'ok'); }
         redirect(url('/admin/media'));
     }
@@ -284,7 +286,8 @@ function media_page(bool $w): void {
         $u = url('/uploads/' . $m['file']); $used = (int)val('SELECT COUNT(*) FROM posts WHERE body LIKE ?', ['%' . $m['file'] . '%']);
         $h .= '<div class="a1 med"><a href="' . e($u) . '"><img src="' . e($u) . '" alt="" loading="lazy"></a><small><b>' . e($m['original']) . "</b><br>{$m['width']} x {$m['height']}, " . round($m['size'] / 1024) . " KB<br>Used in $used post" . ($used === 1 ? '' : 's') . '</small><form method="post">' . csrf_field() . '<input type="hidden" name="id" value="' . $m['id'] . '"><button type="button" class="btn" data-copy="' . e($u) . '">Copy address</button> ' . del_btn($used ? "this image, which is used in $used post" . ($used === 1 ? '' : 's') : 'this image') . '</form></div>';
     }
-    cp('Images', form('Upload an image', field('image', 'Image file', '<input id="f_image" type="file" name="image" accept="image/jpeg,image/png,image/gif,image/webp" required>', 'JPG, PNG, GIF or WebP. You can also paste or drop images straight into the post editor.'), 'Upload', '', true) . box('Images', $h ? "<div class=\"medg\">$h</div>" . ($pages > 1 ? '<div class="a2 foot"><span></span>' . pager($pg, $pages, fn($n) => url('/admin/media', ['page' => $n])) . '</div>' : '') : '<div class="a1">No images yet.</div>', '', true));
+    $old = on('old_images') ? '<form class="box" method="post"><div class="cat"><h2>Older images</h2></div>' . csrf_field() . '<input type="hidden" name="do" value="clean"><div class="a1"><p>Images you uploaded before version 1.8 may still hold hidden details, such as where a photo was taken. This takes them out of your images, banner and avatar. The pictures stay the same.</p><button class="btn">Clean older images</button></div></form>' : '';
+    cp('Images', $old . form('Upload an image', field('image', 'Image file', '<input id="f_image" type="file" name="image" accept="image/jpeg,image/png,image/gif,image/webp" required>', 'JPG, PNG, GIF or WebP. Hidden details, such as where a photo was taken, are removed. You can also paste or drop images straight into the post editor.'), 'Upload', '', true) . box('Images', $h ? "<div class=\"medg\">$h</div>" . ($pages > 1 ? '<div class="a2 foot"><span></span>' . pager($pg, $pages, fn($n) => url('/admin/media', ['page' => $n])) . '</div>' : '') : '<div class="a1">No images yet.</div>', '', true));
 }
 
 /* ---- Categories ---- */
