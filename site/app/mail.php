@@ -111,6 +111,13 @@ function mail_security(string $what, string $to = ''): void {
     mail_owner('security', 'Security notice', $b);
     if ($to !== '' && $to !== setting('admin_email')) mail_queue('security', $to, '[' . setting('site_name') . '] Security notice', $b);
 }
+/** The last notice before email changes: sent right away, with the settings that still work. */
+function mail_last(string $what): void {
+    if (!on('notify_security') || !mail_ready() || setting('admin_email') === '') return;
+    $s = '[' . setting('site_name') . '] Security notice'; $to = setting('admin_email'); $err = '';
+    try { smtp_send($to, $s, "$what\n\nIf this was not you, log in and check your settings: " . full_url('/admin') . mail_where()); } catch (RuntimeException $x) { $err = cut($x->getMessage(), 500); }
+    insert('mails', ['kind' => 'security', 'recipient' => $to, 'subject' => cut($s, 250), 'body' => '', 'status' => $err === '' ? 'sent' : 'failed', 'tries' => 1, 'error' => $err, 'next_at' => now(), 'created_at' => now(), 'sent_at' => $err === '' ? now() : null]);
+}
 /** At most one an hour, so someone guessing passwords cannot fill the inbox. */
 function mail_lockout(): void {
     if (on('notify_security') && !val("SELECT 1 FROM mails WHERE kind='lockout' AND created_at>? LIMIT 1", [now(-3600)])) mail_owner('lockout', 'Too many failed logins', 'Someone entered the wrong login details too many times and is locked out for 15 minutes. You get at most one of these an hour.' . mail_where());
@@ -125,8 +132,11 @@ function mail_new_comment(array $c, array $p): void {
 function follow_on(): bool { return on('follow_on') && mail_ready(); }
 function follow_key(array $f): string { return hash_hmac('sha256', "follow|{$f['id']}|{$f['email']}", (string)config('app_key')); }
 function follow_url(array $f): string { return full_url("/follow?id={$f['id']}&key=" . follow_key($f)); }
-/** Remembers the wish. The confirmation goes out once the comment is approved, so spam never triggers one. */
-function follow_ask(int $post, string $email): void { q('INSERT IGNORE INTO follows (post_id, email, confirmed, asked, created_at) VALUES (?,?,0,0,?)', [$post, mb_strtolower($email), now()]); }
+/** Remembers the wish. The confirmation goes out once the comment is approved, so spam never triggers one.
+    Asking again after a day sends a new one, in case the first got lost. */
+function follow_ask(int $post, string $email): void {
+    q('INSERT INTO follows (post_id, email, confirmed, asked, created_at) VALUES (?,?,0,0,?) ON DUPLICATE KEY UPDATE asked=IF(confirmed=0 AND created_at<?, 0, asked), created_at=IF(confirmed=0 AND created_at<?, ?, created_at)', [$post, mb_strtolower($email), now(), now(-86400), now(-86400), now()]);
+}
 /** Call after comments may have been approved. Each comment is announced a single time. */
 function comments_approved(array $ids): void {
     foreach (array_map('intval', $ids) as $id) {

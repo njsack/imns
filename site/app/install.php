@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 /* First-run installer. boot.php only loads this while there is no admin account. */
-start_session();
+start_session(true);
 header('X-Frame-Options: DENY');
 $err = []; $show = ''; $have = (bool)config(); $exists = $have && val("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name='users'");
 $need = array_filter(['pdo_mysql', 'mbstring', 'dom', 'fileinfo', 'gd', 'openssl'], fn($x) => !extension_loaded($x));
@@ -33,6 +33,7 @@ if ($method === 'POST') {
             seed_basics(); if (post('sample') === '1') seed_sample($id);
             db()->commit();
             log_in(row('SELECT * FROM users WHERE id=?', [$id]));
+            $keep = $_SESSION; session_destroy(); start_session(); $_SESSION = $keep; // from here on sessions are in the database
             flash('IMNS is installed. Start with your profile, or write a post.'); redirect(url('/admin'));
         }
     }

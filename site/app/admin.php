@@ -147,10 +147,13 @@ function settings_page(string $g, bool $save): void {
             unset($new['auth_mode'], $new['auth_user']);
         }
         if ($g === 'email' && setting('smtp_pass') !== '' && !isset($new['smtp_pass']) && isset($new['smtp_host']) && $new['smtp_host'] !== setting('smtp_host')) { $new['smtp_pass'] = ''; if ($new['smtp_host'] !== '' && $new['smtp_user'] !== '') $err[] = 'The mail server changed, so enter its password. The old one is not sent to a new server.'; }
+        // Sent before saving, because afterwards there may be no working mail server or no notices at all.
+        if ($g === 'email') { $mv = array_filter($new, fn($v, $k) => (str_starts_with($k, 'smtp_') || $k === 'mail_from') && $v !== setting($k), ARRAY_FILTER_USE_BOTH); if (($new['notify_security'] ?? '1') === '0' && on('notify_security')) mail_last('Security notices were turned off.'); elseif ($mv) mail_last('The mail server settings were changed.'); }
         $was = array_map('setting', array_combine(array_keys($new), array_keys($new))); $told = setting('admin_email');
         foreach ($new as $k => $v) save_setting($k, $v);
         if ($g === 'login' && array_diff_assoc($new, $was)) mail_security('Your login options were changed.');
         if ($g === 'email' && $told !== '' && $told !== setting('admin_email')) mail_security('The address for notices from your blog was changed.', $told);
+        if ($g === 'login' && external_auth() && val("SELECT 1 FROM widgets WHERE type='html' AND enabled=1 AND config LIKE '%\"mode\":\"page\"%' LIMIT 1")) flash('Widgets with full access to the page are off while external login is on.', 'warn');
         if (!$err) { flash('Settings saved.'); redirect(url("/admin/settings/$g")); }
         array_unshift($err, 'Everything else was saved, but:');
     }
@@ -221,7 +224,7 @@ function post_edit(int $id, bool $save, string $type): void {
                 if ($wasLive && ($p['body'] !== $body || $p['title'] !== $title)) $d['edited_at'] = now();
                 update('posts', $id, $d);
                 moved($root . $p['slug'], $root . $d['slug'], $id, $wasLive);
-            } else $id = insert('posts', $d + ['type' => $type, 'user_id' => user()['id'], 'created_at' => $d['published_at'] === now() ? $d['published_at'] : now()]);
+            } else $id = insert('posts', $d + ['type' => $type, 'user_id' => user()['id'], 'created_at' => $isPage || $date === '' ? $d['published_at'] : now()]);
             if ($new) q('DELETE FROM redirects WHERE path=?', [$root . $d['slug']]);
             add_revision($id, $d);
             if ($isPage) {
@@ -350,7 +353,7 @@ function menu_page(bool $w): void {
     $h = ''; foreach ($items as $i => $m) $h .= $line($i, $m);
     $h .= $line(count($items), ['', '', false]);
     $list = '<datalist id="goto">'; foreach ($goto as $k => $l) $list .= '<option value="' . e($k) . '">' . e($l) . '</option>';
-    cp('Menu bar', errors($err) . form('Menu bar links', '<div class="a2 s">The bar at the top of this page changes as you type. Pick a page from the Link list, or enter any address. Links starting with # jump to a box on the page.</div><div class="rows" id="menued">' . $h . '</div>' . $list . '</datalist>', 'Save menu', '<button type="button" class="btn" data-addlink>Add link</button><span class="sp"></span><button class="btn" name="do" value="reset" data-sure="Replace your menu with the original links?">Reset to original</button>'));
+    cp('Menu bar', errors($err) . form('Menu bar links', '<div class="menu" id="navpv" aria-hidden="true"></div><div class="a2 s">This is how your menu will look. It changes as you type. Pick a page from the Link list, or enter any address. Links starting with # jump to a box on the page.</div><div class="rows" id="menued">' . $h . '</div>' . $list . '</datalist>', 'Save menu', '<button type="button" class="btn" data-addlink>Add link</button><span class="sp"></span><button class="btn" name="do" value="reset" data-sure="Replace your menu with the original links?">Reset to original</button>'));
 }
 
 /* ---- Comments ---- */

@@ -97,6 +97,8 @@ function render_post(string $html): string {
     return preg_replace_callback('~\x02(\d+)\x03~', fn($m) => $keep[(int)$m[1]], $s);
 }
 function custom_tags(): array { static $t = null; return $t ??= rows('SELECT * FROM custom_tags ORDER BY tag'); }
+/** preg_replace_callback that hands the text back unchanged when a pattern gives up on it, so odd input can never break a page. */
+function swap(string $re, callable $f, string $s, ?int &$n = 0): string { $r = preg_replace_callback($re, $f, $s, -1, $n); if ($r === null) { $n = 0; return $s; } return $r; }
 function apply_tags(string $s, bool $comment): string {
     foreach (custom_tags() as $t) {
         if ($comment && !$t['in_comments']) continue;
@@ -104,36 +106,36 @@ function apply_tags(string $s, bool $comment): string {
         if (!str_contains(strtolower($s), '[' . $t['tag'])) continue;
         $opt = $t['takes_option'] ? '(?:=([^\]<]*))?' : '()';
         if ($t['is_block'] && !$comment) {
-            $s = preg_replace(["~<p>\s*(\[$n(?:=[^\]<]*)?\])~i", "~(\[/$n\])\s*</p>~i"], ['$1<p>', '</p>$1'], $s);
+            $s = preg_replace(["~<p>\s*(\[$n(?:=[^\]<]*)?\])~i", "~(\[/$n\])\s*</p>~i"], ['$1<p>', '</p>$1'], $s) ?? $s;
         }
         for ($i = 0; $i < 5; $i++) { // nested uses
-            $s = preg_replace_callback("~\[$n$opt\]((?:(?!\[$n(?:=|\])).)*?)\[/$n\]~is", function ($m) use ($t) {
+            $s = swap("~\[$n$opt\]((?:[^\[]++|\[(?!$n(?:=|\])|/$n\]))*+)\[/$n\]~is", function ($m) use ($t) {
                 $text = html_entity_decode(trim(strip_tags($m[2])), ENT_QUOTES, 'UTF-8');
                 $o = html_entity_decode(preg_replace('~\x02\d+\x03~', '', $m[1]), ENT_QUOTES, 'UTF-8');
-                if (preg_match('~^\s*(javascript|data|vbscript)\s*:~i', $o)) $o = '';
+                if (preg_match('~^(javascript|data|vbscript):~i', (string)preg_replace('~[\x00-\x20]+~', '', $o))) $o = ''; // browsers skip tabs and line breaks here
                 return strtr($t['html'], ['{param}' => $m[2], '{option}' => e($o), '{text}' => rawurlencode($text), '{urloption}' => rawurlencode($o)]);
-            }, $s, -1, $count);
+            }, $s, $count);
             if (!$count) break;
         }
     }
-    return preg_replace('~<p>\s*</p>~', '', $s);
+    return preg_replace('~<p>\s*</p>~', '', $s) ?? $s;
 }
 
 /** Comments are plain text with BB codes; everything is escaped first. */
 function render_comment(string $text): string {
     $keep = [];
-    $s = preg_replace_callback('~\[code(?:=([\w+#-]+))?\]\n?(.*?)\n?\[/code\]\n?~is', function ($m) use (&$keep) { $keep[] = code_box(e($m[2]), $m[1] ?: 'plaintext'); return "\x02" . (count($keep) - 1) . "\x03"; }, str_replace(["\x02", "\x03"], '', $text));
+    $s = swap('~\[code(?:=([\w+#-]+))?\]\n?(.*?)\n?\[/code\]\n?~is', function ($m) use (&$keep) { $keep[] = code_box(e($m[2]), $m[1] ?: 'plaintext'); return "\x02" . (count($keep) - 1) . "\x03"; }, str_replace(["\x02", "\x03"], '', $text));
     $s = e($s);
     $link = fn($u, $t) => '<a href="' . $u . '" rel="nofollow ugc noopener">' . $t . '</a>';
-    $s = preg_replace_callback('~\[url=(https?://[^\]\s]+)\](.*?)\[/url\]~is', function ($m) use (&$keep, $link) { $keep[] = $link($m[1], strip_tags($m[2])); return "\x02" . (count($keep) - 1) . "\x03"; }, $s);
-    $s = preg_replace_callback('~https?://[^\s\[\]\x02]+[^\s\[\]\x02.,;:!?)]~i', fn($m) => $link($m[0], $m[0]), $s);
-    foreach (['b' => 'b', 'i' => 'i', 'u' => 'u', 's' => 's'] as $c => $t) $s = preg_replace("~\[$c\](.*?)\[/$c\]~is", "<$t>$1</$t>", $s);
+    $s = swap('~\[url=(https?://[^\]\s]+)\](.*?)\[/url\]~is', function ($m) use (&$keep, $link) { $keep[] = $link($m[1], strip_tags($m[2])); return "\x02" . (count($keep) - 1) . "\x03"; }, $s);
+    $s = swap('~https?://[^\s\[\]\x02]+[^\s\[\]\x02.,;:!?)]~i', fn($m) => $link($m[0], $m[0]), $s);
+    foreach (['b' => 'b', 'i' => 'i', 'u' => 'u', 's' => 's'] as $c => $t) $s = swap("~\[$c\](.*?)\[/$c\]~is", fn($m) => "<$t>$m[1]</$t>", $s);
     for ($i = 0; $i < 5; $i++) {
-        $s = preg_replace_callback('~\[quote(?:=([^\]]{1,60}))?\]\n?((?:(?!\[quote).)*?)\n?\[/quote\]\n?~is', fn($m) => quote_open($m[1]) . $m[2] . '</div></div>', $s, -1, $n);
+        $s = swap('~\[quote(?:=([^\]]{1,60}))?\]\n?((?:[^\[]++|\[(?!quote|/quote\]))*+)\[/quote\]\n?~is', fn($m) => quote_open($m[1]) . preg_replace('~\n\z~', '', $m[2]) . '</div></div>', $s, $n);
         if (!$n) break;
     }
     $s = apply_tags($s, true);
-    $s = preg_replace_callback('~\x02(\d+)\x03~', fn($m) => $keep[(int)$m[1]] ?? '', $s);
+    $s = swap('~\x02(\d+)\x03~', fn($m) => $keep[(int)$m[1]] ?? '', $s);
     return '<div class="ctext">' . $s . '</div>';
 }
 function excerpt_of(array $p, int $n = 180): string {

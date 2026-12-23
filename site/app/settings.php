@@ -37,8 +37,8 @@ function setting_groups(): array {
     'comments' => ['Comments', [
         'comments_on' => ['bool', 'Allow new comments', '1', 'Turning this off closes comments on every post. Each post also has its own setting.'],
         'comments_show' => ['bool', 'Show existing comments', '1', 'Turn this off as well to remove comments from the site completely. Nothing is deleted.'],
-        'moderation' => ['select', 'Approval', 'first', '', ['none' => 'Post right away', 'first' => "Hold each person's first comment", 'all' => 'Hold every comment']],
-        'require_email' => ['bool', 'Require an email address', '1', 'Emails are never shown. They are used for Gravatar and for recognizing returning readers.'],
+        'moderation' => ['select', 'Approval', 'first', 'Someone counts as known when the same email comes back in the same browser.', ['none' => 'Post right away', 'first' => "Hold each person's first comment", 'all' => 'Hold every comment']],
+        'require_email' => ['bool', 'Require an email address', '1', 'Emails are never shown. They are used for Gravatar and, together with a cookie, for recognizing returning readers.'],
         'comment_gravatar' => ['bool', 'Show Gravatars for commenters', '1', "Sends a hash of the commenter's email to gravatar.com when the page loads."],
         'close_days' => ['number', 'Close comments after this many days', '0', '0 keeps them open.'],
         'max_length' => ['number', 'Longest comment, in characters', '5000', ''],
