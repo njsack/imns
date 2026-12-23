@@ -101,6 +101,8 @@ app/captcha.php     captcha types
 app/history.php     versions of posts and pages, redirects
 app/twofactor.php   two-factor login
 app/login.php       staying logged in, external login
+app/sessions.php    visitor sessions, kept in the database
+app/images.php      takes hidden details out of uploaded images
 app/mail.php        SMTP, the email queue and every message sent
 app/widgets.php     sidebar widgets
 app/migrate.php     database changes after 1.0

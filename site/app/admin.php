@@ -97,6 +97,7 @@ function dash(): void {
     $c = rows("SELECT c.*, p.title, p.slug, p.type FROM comments c JOIN posts p ON p.id=c.post_id WHERE c.status='pending' ORDER BY c.id DESC LIMIT 5");
     $out .= box('Waiting for approval', $c ? '<div class="rows">' . implode('', array_map(fn($x) => '<div class="a1 s"><b>' . e($x['author']) . '</b> on ' . e($x['title']) . ', ' . e(when($x['created_at'])) . '<br>' . e(cut($x['body'], 200)) . '<br><a href="' . e(url('/admin/comments/' . $x['id'])) . '">Review</a></div>', $c)) . '</div>' : '<div class="a1">Nothing is waiting.</div>', '', true);
     $warn = [];
+    if (on('old_images')) $warn[] = 'Older images may still show where a photo was taken. Open Images and press "Clean older images".';
     if (!is_writable(UPLOADS)) $warn[] = 'The folder public/uploads is not writable, so image and avatar uploads will fail.';
     if (is_writable(CONFIG_FILE)) $warn[] = 'config.php can be changed by the web server. Make it read-only: chmod 640 config.php and chown it to root.';
     if (!extension_loaded('gd')) $warn[] = 'The PHP gd extension is missing. The image captcha and avatar uploads need it.';
@@ -146,10 +147,13 @@ function settings_page(string $g, bool $save): void {
             unset($new['auth_mode'], $new['auth_user']);
         }
         if ($g === 'email' && setting('smtp_pass') !== '' && !isset($new['smtp_pass']) && isset($new['smtp_host']) && $new['smtp_host'] !== setting('smtp_host')) { $new['smtp_pass'] = ''; if ($new['smtp_host'] !== '' && $new['smtp_user'] !== '') $err[] = 'The mail server changed, so enter its password. The old one is not sent to a new server.'; }
+        // Sent before saving, because afterwards there may be no working mail server or no notices at all.
+        if ($g === 'email') { $mv = array_filter($new, fn($v, $k) => (str_starts_with($k, 'smtp_') || $k === 'mail_from') && $v !== setting($k), ARRAY_FILTER_USE_BOTH); if (($new['notify_security'] ?? '1') === '0' && on('notify_security')) mail_last('Security notices were turned off.'); elseif ($mv) mail_last('The mail server settings were changed.'); }
         $was = array_map('setting', array_combine(array_keys($new), array_keys($new))); $told = setting('admin_email');
         foreach ($new as $k => $v) save_setting($k, $v);
         if ($g === 'login' && array_diff_assoc($new, $was)) mail_security('Your login options were changed.');
         if ($g === 'email' && $told !== '' && $told !== setting('admin_email')) mail_security('The address for notices from your blog was changed.', $told);
+        if ($g === 'login' && external_auth() && val("SELECT 1 FROM widgets WHERE type='html' AND enabled=1 AND config LIKE '%\"mode\":\"page\"%' LIMIT 1")) flash('Widgets with full access to the page are off while external login is on.', 'warn');
         if (!$err) { flash('Settings saved.'); redirect(url("/admin/settings/$g")); }
         array_unshift($err, 'Everything else was saved, but:');
     }
@@ -220,7 +224,7 @@ function post_edit(int $id, bool $save, string $type): void {
                 if ($wasLive && ($p['body'] !== $body || $p['title'] !== $title)) $d['edited_at'] = now();
                 update('posts', $id, $d);
                 moved($root . $p['slug'], $root . $d['slug'], $id, $wasLive);
-            } else $id = insert('posts', $d + ['type' => $type, 'user_id' => user()['id'], 'created_at' => $d['published_at'] === now() ? $d['published_at'] : now()]);
+            } else $id = insert('posts', $d + ['type' => $type, 'user_id' => user()['id'], 'created_at' => $isPage || $date === '' ? $d['published_at'] : now()]);
             if ($new) q('DELETE FROM redirects WHERE path=?', [$root . $d['slug']]);
             add_revision($id, $d);
             if ($isPage) {
@@ -275,6 +279,7 @@ function editor_upload(): never { $r = store_media($_FILES['image'] ?? null); if
 function media_page(bool $w): void {
     if ($w) {
         if (post('do') === 'delete' && ($m = row('SELECT * FROM media WHERE id=?', [(int)post('id')]))) { @unlink(UPLOADS . '/' . basename($m['file'])); q('DELETE FROM media WHERE id=?', [$m['id']]); flash('Image deleted.'); }
+        elseif (post('do') === 'clean') clean_old_images();
         else { $r = store_media($_FILES['image'] ?? null); flash(is_string($r) ? $r : 'Image uploaded.', is_string($r) ? 'warn' : 'ok'); }
         redirect(url('/admin/media'));
     }
@@ -284,7 +289,8 @@ function media_page(bool $w): void {
         $u = url('/uploads/' . $m['file']); $used = (int)val('SELECT COUNT(*) FROM posts WHERE body LIKE ?', ['%' . $m['file'] . '%']);
         $h .= '<div class="a1 med"><a href="' . e($u) . '"><img src="' . e($u) . '" alt="" loading="lazy"></a><small><b>' . e($m['original']) . "</b><br>{$m['width']} x {$m['height']}, " . round($m['size'] / 1024) . " KB<br>Used in $used post" . ($used === 1 ? '' : 's') . '</small><form method="post">' . csrf_field() . '<input type="hidden" name="id" value="' . $m['id'] . '"><button type="button" class="btn" data-copy="' . e($u) . '">Copy address</button> ' . del_btn($used ? "this image, which is used in $used post" . ($used === 1 ? '' : 's') : 'this image') . '</form></div>';
     }
-    cp('Images', form('Upload an image', field('image', 'Image file', '<input id="f_image" type="file" name="image" accept="image/jpeg,image/png,image/gif,image/webp" required>', 'JPG, PNG, GIF or WebP. You can also paste or drop images straight into the post editor.'), 'Upload', '', true) . box('Images', $h ? "<div class=\"medg\">$h</div>" . ($pages > 1 ? '<div class="a2 foot"><span></span>' . pager($pg, $pages, fn($n) => url('/admin/media', ['page' => $n])) . '</div>' : '') : '<div class="a1">No images yet.</div>', '', true));
+    $old = on('old_images') ? '<form class="box" method="post"><div class="cat"><h2>Older images</h2></div>' . csrf_field() . '<input type="hidden" name="do" value="clean"><div class="a1"><p>Images you uploaded before version 1.8 may still hold hidden details, such as where a photo was taken. This takes them out of your images, banner and avatar. The pictures stay the same.</p><button class="btn">Clean older images</button></div></form>' : '';
+    cp('Images', $old . form('Upload an image', field('image', 'Image file', '<input id="f_image" type="file" name="image" accept="image/jpeg,image/png,image/gif,image/webp" required>', 'JPG, PNG, GIF or WebP. Hidden details, such as where a photo was taken, are removed. You can also paste or drop images straight into the post editor.'), 'Upload', '', true) . box('Images', $h ? "<div class=\"medg\">$h</div>" . ($pages > 1 ? '<div class="a2 foot"><span></span>' . pager($pg, $pages, fn($n) => url('/admin/media', ['page' => $n])) . '</div>' : '') : '<div class="a1">No images yet.</div>', '', true));
 }
 
 /* ---- Categories ---- */
@@ -347,7 +353,7 @@ function menu_page(bool $w): void {
     $h = ''; foreach ($items as $i => $m) $h .= $line($i, $m);
     $h .= $line(count($items), ['', '', false]);
     $list = '<datalist id="goto">'; foreach ($goto as $k => $l) $list .= '<option value="' . e($k) . '">' . e($l) . '</option>';
-    cp('Menu bar', errors($err) . form('Menu bar links', '<div class="a2 s">The bar at the top of this page changes as you type. Pick a page from the Link list, or enter any address. Links starting with # jump to a box on the page.</div><div class="rows" id="menued">' . $h . '</div>' . $list . '</datalist>', 'Save menu', '<button type="button" class="btn" data-addlink>Add link</button><span class="sp"></span><button class="btn" name="do" value="reset" data-sure="Replace your menu with the original links?">Reset to original</button>'));
+    cp('Menu bar', errors($err) . form('Menu bar links', '<div class="menu" id="navpv" aria-hidden="true"></div><div class="a2 s">This is how your menu will look. It changes as you type. Pick a page from the Link list, or enter any address. Links starting with # jump to a box on the page.</div><div class="rows" id="menued">' . $h . '</div>' . $list . '</datalist>', 'Save menu', '<button type="button" class="btn" data-addlink>Add link</button><span class="sp"></span><button class="btn" name="do" value="reset" data-sure="Replace your menu with the original links?">Reset to original</button>'));
 }
 
 /* ---- Comments ---- */

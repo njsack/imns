@@ -48,6 +48,8 @@ function custom_html(array $w, array $c, bool $preview): string {
     if ($c['mode'] === 'frame') return $wrap('<iframe class="wf" src="' . e(url('/widget/' . $w['id'], ['v' => substr(md5($c['code']), 0, 8)])) . '" title="' . e(widget_name($w)) . '" sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox allow-forms" loading="lazy" referrerpolicy="strict-origin-when-cross-origin"></iframe>');
     if ($c['mode'] === 'page') {
         // Outside scripts could act as whoever is logged in, so they only ever run for visitors.
+        // With external login the proxy logs the owner in by itself, so such a script could open the control panel. Then it does not run at all.
+        if (external_auth()) return $preview || user() ? $wrap('<p class="dim s">Not running: code with full access is off while external login is on, because it could open your control panel. Use the sealed-off frame instead.</p>') : '';
         if ($preview || user()) return $wrap('<p class="dim s">Only visitors see this. It never runs while you are logged in, to protect your control panel and to avoid counting your own clicks.</p>');
         return $wrap(preg_replace('~<script(?=[\s>])~i', '<script nonce="' . page_nonce() . '"', $c['code']));
     }
@@ -185,6 +187,7 @@ function widget_note(array $w): string {
     if ($w['type'] === 'github') { $d = json_decode((string)$w['cache'], true); return ($d['error'] ?? '') ?: (empty($d['items']) ? 'Hidden until projects have been loaded.' : ''); }
     if ($w['type'] === 'cloud' && cloud_html($c) === '') return 'Hidden until a published post has tags.';
     if ($w['type'] === 'links' && links_html($c) === '' || $w['type'] === 'html' && trim($c['code']) === '') return 'Hidden because it is empty.';
+    if ($w['type'] === 'html' && $c['mode'] === 'page' && external_auth()) return 'Not running, because external login is on. Use the sealed-off frame instead.';
     return $w['type'] === 'html' ? HTML_MODES[$c['mode']] : '';
 }
 function widgets_page(bool $w): void {
@@ -235,7 +238,7 @@ function widget_edit(int $id, bool $save): void {
     $f .= match ($type) {
         'html' => field('code', 'HTML', '<textarea id="f_code" name="code" rows="10" class="mono" spellcheck="false">' . e($c['code']) . '</textarea>', 'Paste your code exactly as you were given it.')
             . field('mode', 'Scripts', implode('', array_map(fn($k, $l, $d) => '<label class="opt"><input type="radio" name="mode" value="' . $k . '"' . ($c['mode'] === $k ? ' checked' : '') . '><span><b>' . e($l) . '</b><br><small class="dim">' . e($d) . '</small></span></label>', array_keys(HTML_MODES), HTML_MODES, [
-                'Text, images and links. Safest.', 'For badges, counters, embeds and most ad networks. The code cannot see or change the rest of your blog.', 'For Google AdSense, which does not allow frames. The code can read and change every page a visitor opens, so only use it for companies you trust. It never runs while you are logged in.'])))
+                'Text, images and links. Safest.', 'For badges, counters, embeds and most ad networks. The code cannot see or change the rest of your blog.', 'For Google AdSense, which does not allow frames. The code can read and change every page a visitor opens, so only use it for companies you trust. It never runs while you are logged in, and not at all with external login.'])))
             . field('box', 'Show title bar and border', bool_in('box', $c['box'] === '1'), 'Choose no for a banner that should stand on its own.'),
         'github' => field('source', 'Projects', area_in('source', $c['source'], 4), 'Your GitHub name to pick projects automatically, or one owner/repository per line to choose them yourself. Only public ones can be shown.')
             . field('count', 'How many', text_in('count', $c['count'], 'type="number" min="1" max="10" class="num"'), 'Up to 10.')

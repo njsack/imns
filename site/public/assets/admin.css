@@ -49,9 +49,10 @@ dialog{border:1px solid var(--frame);padding:1px;background:var(--line);color:va
 
 /* Slim header, and tabs that stay in view */
 .panel{scroll-padding-top:52px}.panel header{height:60px}.panel header a{top:15px;font-size:30px}.panel header p{display:none}
-.panel .menu{position:sticky;top:0;z-index:3}.panel .menu a:not(.write){font-size:13px}.panel .menu [aria-current]{background:#0004;box-shadow:inset 0 -3px var(--new)}
-.panel .menu .write{flex:0 0 auto;background:linear-gradient(#c2500f,#9a3a08)}.panel .menu .write:hover{filter:brightness(1.12)}
+.panel nav.menu{position:sticky;top:0;z-index:3}.panel nav.menu a:not(.write){font-size:13px}.panel nav.menu [aria-current]{background:#0004;box-shadow:inset 0 -3px var(--new)}
+.panel nav.menu .write{flex:0 0 auto;background:linear-gradient(#c2500f,#9a3a08)}.panel nav.menu .write:hover{filter:brightness(1.12)}
 .panel .tb{top:41px}.cp aside{position:sticky;top:52px}
 @media(max-width:640px){.panel header{height:48px}.panel header svg{top:4px;height:40px}.panel header a{top:12px;font-size:24px}
- .panel .menu a,.panel .menu a:not(.write){flex:1 0 auto;padding:10px 6px;font-size:12px;border-bottom:0;border-right:1px solid #ffffff4d}.panel .menu a:last-child{border-right:0}.panel .menu .write span{display:none}
+ .panel nav.menu a,.panel nav.menu a:not(.write){flex:1 0 auto;padding:10px 6px;font-size:12px;border-bottom:0;border-right:1px solid #ffffff4d}.panel nav.menu a:last-child{border-right:0}.panel nav.menu .write span{display:none}
  .panel .tb{top:39px}.cp aside{position:static}.cp aside .cat{display:none}.cp aside .catl{grid-template-columns:repeat(2,minmax(0,1fr))}.cp aside .catl a{min-height:36px;padding:5px 8px;font-size:12px}.cp aside .fold{display:none}}
+#navpv{margin:0;border-width:0 0 1px}#navpv a{cursor:default}

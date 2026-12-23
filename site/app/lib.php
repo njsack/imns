@@ -2,7 +2,7 @@
 declare(strict_types=1);
 /* Core helpers: database, settings, sessions, URLs, dates. */
 
-const IMNS_VERSION = '1.7.0';
+const IMNS_VERSION = '1.8.0';
 define('ROOT', dirname(__DIR__));
 define('CONFIG_FILE', ROOT . '/config.php');
 define('UPLOADS', ROOT . '/public/uploads');
@@ -87,7 +87,9 @@ function to_utc(string $local): ?string { try { return $local === '' ? null : (n
 
 /* ---- Session and CSRF ---- */
 function is_https(): bool { return (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') || ($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https'; }
-function start_session(): void {
+/** The installer starts before the database exists, so it uses PHP's own files. */
+function start_session(bool $files = false): void {
+    if (!$files) session_set_save_handler(new DbSessions(), true);
     session_name('imns');
     session_set_cookie_params(['lifetime' => 0, 'path' => base() . '/', 'httponly' => true, 'samesite' => 'Lax', 'secure' => is_https()]);
     ini_set('session.use_strict_mode', '1');
@@ -96,12 +98,18 @@ function start_session(): void {
 function csrf(): string { return $_SESSION['csrf'] ??= bin2hex(random_bytes(20)); }
 function csrf_field(): string { return '<input type="hidden" name="csrf" value="' . csrf() . '">'; }
 function check_csrf(): void {
-    if (!hash_equals($_SESSION['csrf'] ?? '-', post('csrf') ?: ($_SERVER['HTTP_X_CSRF'] ?? ''))) fail(419, 'Your session expired. Go back, reload the page and try again.');
+    $want = $_SESSION['csrf'] ?? ''; $got = post('csrf') ?: (string)($_SERVER['HTTP_X_CSRF'] ?? '');
+    if ($want === '' || !hash_equals($want, $got)) fail(419, 'Your session expired. Go back, reload the page and try again.');
 }
 function flash(string $m, string $kind = 'ok'): void { $_SESSION['flash'][] = [$kind, $m]; }
 function ip(): string { return $_SERVER['REMOTE_ADDR'] ?? ''; }
 function visitor(string $salt = ''): string { return hash_hmac('sha256', ip() . '|' . ($_SERVER['HTTP_USER_AGENT'] ?? '') . '|' . $salt, (string)config('app_key')); }
-function ip_key(): string { return hash_hmac('sha256', ip(), (string)config('app_key')); }
+/** One home or server usually has a whole IPv6 /64, so that counts as one address. */
+function ip_net(): string {
+    $b = (string)@inet_pton(ip()); if (strlen($b) !== 16) return ip();
+    return str_starts_with($b, str_repeat("\0", 10) . "\xff\xff") ? (string)inet_ntop(substr($b, 12)) : bin2hex(substr($b, 0, 8));
+}
+function ip_key(): string { return hash_hmac('sha256', ip_net(), (string)config('app_key')); }
 
 function fail(int $code, string $msg): never {
     global $path, $method;
@@ -132,7 +140,7 @@ function safe_link(string $u): string {
     if (preg_match('~^/(?![/\\\\])~', $u)) return url($u);
     return preg_match('~^(https?://|mailto:|#)~i', $u) ? $u : '#';
 }
-/** Validate an uploaded image and return [tmp path, extension, mime, width, height], or an error string. */
+/** Every upload passes here. Takes hidden details out and returns [tmp path, extension, mime, width, height], or an error string. */
 function check_image(?array $f, int $maxBytes): array|string {
     if (!$f || is_array($f['error']) || $f['error'] === UPLOAD_ERR_NO_FILE) return 'Choose an image first.';
     if (in_array($f['error'], [UPLOAD_ERR_INI_SIZE, UPLOAD_ERR_FORM_SIZE], true) || $f['size'] > $maxBytes) return 'That image is too large. The limit is ' . round(min($maxBytes, ini_bytes('upload_max_filesize')) / 1048576, 1) . ' MB.';
@@ -142,6 +150,7 @@ function check_image(?array $f, int $maxBytes): array|string {
     $size = $ext ? @getimagesize($f['tmp_name']) : false;
     if (!$size) return 'Use a JPG, PNG, GIF or WebP image.';
     if ($size[0] * $size[1] > 40_000_000) return 'That image has too many pixels. Keep it under 40 megapixels.';
+    if (clean_image($f['tmp_name']) === null) return 'That image looks damaged. Open it in an image editor, save it again and upload that.';
     return [$f['tmp_name'], $ext, $mime, $size[0], $size[1]];
 }
 function ini_bytes(string $k): int { $v = trim((string)ini_get($k)); return (int)$v * (['g' => 1 << 30, 'm' => 1 << 20, 'k' => 1024][strtolower(substr($v, -1))] ?? 1); }

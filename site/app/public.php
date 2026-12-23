@@ -103,7 +103,7 @@ function comments_box(array $p): string {
     $counts = $cs ? array_column(rows("SELECT author, COUNT(*) n FROM comments WHERE status='approved' AND author IN (" . implode(',', array_fill(0, count($cs), '?')) . ') GROUP BY author', array_column($cs, 'author')), 'n', 'author') : [];
     $h = ''; $title = owner()['title'];
     foreach ($cs as $i => $c) $h .= '<div class="head" id="c' . $c['id'] . '"><span>' . e(when($c['created_at'])) . '</span><a href="' . e(post_url($p)) . '#c' . $c['id'] . '">#' . ($i + 1) . '</a></div><div class="a2 row">' . avatar_comment($c) . '<div><b>' . e($c['author']) . '</b><br><small class="dim">' . e($c['user_id'] ? $title : rank((int)($counts[$c['author']] ?? 1))) . '</small></div><span class="sp"></span>'
-        . (user() ? '<a class="s" href="' . e(url('/admin/comments/' . $c['id'])) . '">Edit</a>' : '') . ($st['open'] ? '<button type="button" class="btn" data-quote data-who="' . e($c['author']) . '" data-text="' . e(trim(preg_replace('~\[quote.*?\[/quote\]~is', '', $c['body']))) . '">Quote</button>' : '') . '</div><div class="a1 post">' . render_comment($c['body']) . '</div>';
+        . (user() ? '<a class="s" href="' . e(url('/admin/comments/' . $c['id'])) . '">Edit</a>' : '') . ($st['open'] ? '<button type="button" class="btn" data-quote data-who="' . e($c['author']) . '" data-text="' . e(trim(preg_replace('~\[quote.*?\[/quote\]~is', '', $c['body']) ?? $c['body'])) . '">Quote</button>' : '') . '</div><div class="a1 post">' . render_comment($c['body']) . '</div>';
     if (!$cs) $h = '<div class="a1">No comments yet.' . ($st['open'] ? ' Be the first to reply.' : '') . '</div>';
     return '<section class="box" id="comments"><div class="cat"><h2>Comments' . ($cs ? ' (' . count($cs) . ')' : '') . '</h2></div><div class="rows cm">' . $h . '</div>' . ($st['open'] ? reply_form($p) : '<div class="a2 s">' . e($st['why']) . '</div>') . '</section>';
 }
@@ -119,7 +119,7 @@ function comment_stats(array $p, bool $home): string {
     $tile = fn($v, $l) => '<div class="a1"><b>' . $v . '</b>' . $l . '</div>';
     $h = !on('stats_numbers') ? '' : '<div class="ctiles">' . $tile(number_format($n), $n === 1 ? 'comment' : 'comments') . $tile(number_format(count($by)), count($by) === 1 ? 'person' : 'people') . $tile(number_format($week), 'this week') . $tile(number_format($words), $words === 1 ? 'word' : 'words') . '</div>';
     $top = ''; foreach (array_slice($by, 0, 4, true) as $a => $k) $top .= '<li>' . avatar_comment($face[$a]) . '<div><b>' . e($a) . '</b><i style="width:' . round($k / $max * 100) . '%"></i></div><span>' . $k . '</span></li>';
-    $said = trim(preg_replace(['~\[quote\b.*?\[/quote\]~is', '~\[code\b.*?\[/code\]~is', '~\[/?[a-z]+(?:=[^\]]*)?\]~i', '/\s+/u'], ['', '(code)', '', ' '], $last['body']));
+    $said = trim(preg_replace(['~\[quote\b.*?\[/quote\]~is', '~\[code\b.*?\[/code\]~is', '~\[/?[a-z]+(?:=[^\]]*)?\]~i', '/\s+/u'], ['', '(code)', '', ' '], $last['body']) ?? '');
     $pair = (on('stats_active') ? '<div class="a2"><h3>Most active</h3><ul class="ctop">' . $top . '</ul></div>' : '') . (!on('stats_latest') ? '' : '<div class="a2"><h3>Latest reply</h3><p><b>' . e($last['author']) . '</b> <span class="dim">' . e(when($last['created_at'])) . '</span></p>' . ($said !== '' ? '<p class="csaid">' . e(mb_strlen($said) > 140 ? rtrim(cut($said, 140)) . '...' : $said) . '</p>' : '') . '<a href="' . e(post_url($p)) . '#c' . $last['id'] . '">Read this reply</a></div>');
     if ($pair !== '') $h .= "<div class=\"cpair\">$pair</div>";
     return box('Comment stats', $h . ($home ? '<div class="a1 act"><a class="btn" href="' . e(post_url($p)) . '#comments">Read the comments</a>' . $reply . '</div>' : ''));
@@ -183,14 +183,19 @@ function add_comment(): never {
         if (in_array(mb_strtolower($author), [mb_strtolower($o['display_name']), mb_strtolower($o['username'])], true) || ($email !== '' && strcasecmp($email, $o['email']) === 0)) $bad('That name or email belongs to the author of this blog. Pick another.');
         $_SESSION['guest'] = ['author' => $author, 'email' => $email];
         if (val('SELECT 1 FROM comments WHERE ip=? AND created_at>?', [ip(), now(-num('flood_seconds', 0, 86400))])) $bad('Please wait ' . num('flood_seconds') . ' seconds between comments.');
-        $known = $email !== '' && val("SELECT 1 FROM comments WHERE email=? AND status='approved' LIMIT 1", [$email]);
+        // The email alone proves nothing, so the browser has to be the one that wrote before.
+        $seen = $_COOKIE['imns_reader'] ?? ''; if (!is_string($seen) || !preg_match('/^[0-9a-f]{40}$/', $seen)) $seen = bin2hex(random_bytes(20));
+        $browser = hash('sha256', $seen);
+        $known = $email !== '' && val("SELECT 1 FROM comments WHERE email=? AND browser=? AND status='approved' LIMIT 1", [$email, $browser]);
         if (setting('moderation') === 'all' || (setting('moderation') === 'first' && !$known) || preg_match_all('~https?://~i', $body) > num('max_links', 0)) $status = 'pending';
         foreach (array_filter(array_map('trim', explode("\n", setting('blocked_words')))) as $w) if (mb_stripos("$author\n$email\n$body", $w) !== false || $w === ip()) { $status = 'spam'; break; }
     }
+    if (!mb_check_encoding($body, 'UTF-8')) $bad('That message has characters that cannot be read. Type it again.');
     if ($body === '') $bad('Write a message first.');
     if (mb_strlen($body) > num('max_length', 100, 60000)) $bad('Keep it under ' . num('max_length', 100, 60000) . ' characters.');
     if (val('SELECT 1 FROM comments WHERE post_id=? AND author=? AND body=?', [$p['id'], $author, $body])) $bad('You already posted that.');
-    $id = insert('comments', ['post_id' => $p['id'], 'user_id' => $u['id'] ?? null, 'author' => $author, 'email' => $email, 'body' => $body, 'status' => $status, 'ip' => ip(), 'created_at' => now()]);
+    $id = insert('comments', ['post_id' => $p['id'], 'user_id' => $u['id'] ?? null, 'author' => $author, 'email' => $email, 'body' => $body, 'status' => $status, 'ip' => ip(), 'created_at' => now(), 'browser' => $browser ?? '']);
+    if (!$u) setcookie('imns_reader', $seen, ['expires' => time() + 31536000, 'path' => base() . '/', 'httponly' => true, 'samesite' => 'Lax', 'secure' => is_https()]);
     if (!$u && $status !== 'spam' && post('follow') === '1' && $email !== '' && follow_on()) follow_ask((int)$p['id'], $email);
     mail_new_comment(['id' => $id, 'user_id' => $u['id'] ?? null, 'author' => $author, 'body' => $body, 'status' => $status], $p); comments_approved([$id]);
     if ($status === 'approved') { flash('Your comment was posted.'); redirect(post_url($p) . "#c$id"); }
@@ -205,8 +210,11 @@ function add_vote(): never {
     elseif (!$pick) flash('Pick an option first.', 'warn');
     elseif (has_voted($id)) flash('You have already voted in this poll.', 'warn');
     else {
-        db()->beginTransaction();
-        if (q('INSERT IGNORE INTO poll_votes (poll_id, voter, created_at) VALUES (?,?,?)', [$id, visitor("poll$id"), now()])->rowCount()) foreach ($pick as $o) q('UPDATE poll_options SET votes=votes+1 WHERE id=?', [$o]);
+        $net = hash_hmac('sha256', "poll$id|" . ip_net(), (string)config('app_key'));
+        db()->beginTransaction(); q('SELECT id FROM polls WHERE id=? FOR UPDATE', [$id])->fetchAll();
+        // A few votes per network leaves room for a household or an office, but not for one person changing browsers.
+        if (!user() && val('SELECT COUNT(*) FROM poll_votes WHERE poll_id=? AND net=?', [$id, $net]) >= 3) { db()->commit(); flash('There have been several votes from your network already, so this one was not counted.', 'warn'); redirect(url($back) . '#poll'); }
+        if (q('INSERT IGNORE INTO poll_votes (poll_id, voter, net, created_at) VALUES (?,?,?,?)', [$id, visitor("poll$id"), $net, now()])->rowCount()) foreach ($pick as $o) q('UPDATE poll_options SET votes=votes+1 WHERE id=?', [$o]);
         db()->commit();
         setcookie("imns_poll_$id", implode('.', $pick), ['expires' => time() + 31536000, 'path' => base() . '/', 'httponly' => true, 'samesite' => 'Lax', 'secure' => is_https()]);
         flash('Thanks for voting.');

@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 /* Database changes since 1.0. boot.php runs the missing ones by itself after an update; each step can safely run twice. */
-const DB_VERSION = 5;
+const DB_VERSION = 7;
 function has_column(string $t, string $c): bool { return (bool)val('SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name=? AND column_name=?', [$t, $c]); }
 function migrate(): void {
     if (!val("SELECT GET_LOCK('imns_migrate', 30)")) throw new RuntimeException('Another upgrade is running.');
@@ -55,6 +55,12 @@ function migrate(): void {
             UNIQUE KEY one (post_id, email), KEY email (email), FOREIGN KEY (post_id) REFERENCES posts(id) ON DELETE CASCADE) $end");
         // Comments that are already up count as announced, so nobody is emailed about old ones.
         if (!has_column('comments', 'announced')) { db()->exec('ALTER TABLE comments ADD announced TINYINT(1) NOT NULL DEFAULT 0'); q("UPDATE comments SET announced=1 WHERE status='approved'"); }
+    }
+    if ($from < 6) save_setting('old_images', uploaded_images() ? '1' : '0'); // 1.8: images from before may hold hidden details
+    if ($from < 7) { // 1.8: sessions in the database, one vote limit per network, recognizing a returning browser
+        db()->exec('CREATE TABLE IF NOT EXISTS sessions (id CHAR(64) NOT NULL PRIMARY KEY, data MEDIUMTEXT NOT NULL, seen_at DATETIME NOT NULL, KEY seen (seen_at)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci');
+        if (!has_column('poll_votes', 'net')) db()->exec("ALTER TABLE poll_votes ADD net CHAR(64) NOT NULL DEFAULT '', ADD KEY net (poll_id, net)");
+        if (!has_column('comments', 'browser')) db()->exec("ALTER TABLE comments ADD browser CHAR(64) NOT NULL DEFAULT ''");
     }
     save_setting('db_version', (string)DB_VERSION);
     q("SELECT RELEASE_LOCK('imns_migrate')")->fetchAll();
