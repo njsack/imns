@@ -20,7 +20,7 @@ function setting_groups(): array {
         'offline_message' => ['area', 'Offline message', 'The board is down for maintenance. Please check back soon.', ''],
     ]],
     'layout' => ['Layout and style', [
-        'scheme' => ['select', 'Color scheme', 'blue', '', ['blue' => 'Classic blue', 'graphite' => 'Graphite', 'green' => 'Phosphor green', 'burgundy' => 'Burgundy']],
+        'scheme' => ['select', 'Color scheme', 'blue', 'Each one has a light and a dark version.', ['blue' => 'Classic blue', 'graphite' => 'Graphite', 'green' => 'Phosphor green', 'burgundy' => 'Burgundy', 'github' => 'GitHub', 'nord' => 'Nord', 'solarized' => 'Solarized', 'gruvbox' => 'Gruvbox', 'catppuccin' => 'Catppuccin', 'everforest' => 'Everforest']],
         'theme' => ['select', 'Light or dark', 'auto', '', ['auto' => "Follow the reader's device", 'light' => 'Always light', 'dark' => 'Always dark']],
         'header_style' => ['select', 'Header', 'art', '', ['art' => 'Built-in terminal and server artwork', 'image' => 'My banner image', 'plain' => 'Plain gradient']],
         'banner_file' => ['banner', 'Banner image', '', 'Fills the header, 128 px tall. About 1180 x 128 works best.'],

@@ -42,7 +42,7 @@ There are no automated tests yet. Until there are, run `php -l` on changed files
 
 - Interface text is plain and short, in sentence case, and says what to do next.
 - New screens reuse `box()`, `form()`, `field()` and the classes `.cat`, `.head`, `.a1`, `.a2`, `.btn`.
-- Everything has to work in light, dark and all four color schemes. Use the CSS variables.
+- Everything has to work in light, dark and every color scheme. Use the CSS variables.
 
 ## Known issues
 
