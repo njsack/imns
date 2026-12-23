@@ -77,7 +77,7 @@ function page(string $title, string $main, array $o = []): void {
 <?php endif;
     if ($withSide && on('show_online')) echo online_box();
     $off = (new DateTime('now', tz()))->format('P'); ?>
-<footer><span>All times are GMT <?= e(ltrim(str_replace(':00', '', $off), '+') === '00' ? '' : preg_replace('/^([+-])0?/', '$1', str_replace(':00', '', $off))) ?>. The time now is <?= e(fmt(now(), setting('time_format'))) ?>.</span><span><?= e(setting('footer_text')) ?></span><span><?php if ($u && !$admin): ?><a href="<?= e(url('/admin')) ?>">Control panel</a> - <?php endif ?><a href="<?= e(url('/posts')) ?>">Archive</a> - <?php if (on('feed_on')): ?><a href="<?= e(url('/feed.xml')) ?>">RSS</a> - <?php endif ?><a href="#top">Top</a></span></footer>
+<footer><span>All times are GMT<?= e(ltrim(str_replace(':00', '', $off), '+') === '00' ? '' : ' ' . preg_replace('/^([+-])0?/', '$1', str_replace(':00', '', $off))) ?>. The time now is <?= e(fmt(now(), setting('time_format'))) ?>.</span><span><?= setting('footer_text') !== '' ? e(setting('footer_text')) . ' - ' : '' ?>IMNS <?= e(IMNS_VERSION) ?></span><span><?php if ($u && !$admin): ?><a href="<?= e(url('/admin')) ?>">Control panel</a> - <?php endif ?><a href="<?= e(url('/posts')) ?>">Archive</a> - <?php if (on('feed_on')): ?><a href="<?= e(url('/feed.xml')) ?>">RSS</a> - <?php endif ?><a href="#top">Top</a></span></footer>
 </div>
 <?php if (str_contains($main, '<pre') || !empty($o['hl'])): ?><script<?= $ns ?> src="<?= e(asset('hljs/highlight.min.js')) ?>"></script>
 <?php endif ?><script<?= $ns ?> src="<?= e(asset('site.js')) ?>"></script>
