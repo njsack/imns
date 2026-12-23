@@ -43,7 +43,7 @@ $f = fn($k, $l, $d = '', $x = 'required', $help = '') => '<div class="f"><div cl
 header('Content-Type: text/html; charset=utf-8');
 $css = fn($n) => e(asset($n));
 ?><!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Install IMNS</title><link rel="stylesheet" href="<?= $css('style.css') ?>"><link rel="stylesheet" href="<?= $css('admin.css') ?>"></head><body><div id="page" style="max-width:820px">
-<header id="top"><?= header_art() ?><a href="<?= e(url('/')) ?>">IMNS</a><p>Installer</p></header><div style="height:12px"></div>
+<header id="top"><?= art_servers() ?><a href="<?= e(url('/')) ?>">IMNS</a><p>Installer</p></header><div style="height:12px"></div>
 <?php if ($need): ?><div class="box msg warn"><div class="a1">Missing PHP extensions: <?= e(implode(', ', $need)) ?>. Install them and reload this page.</div></div><?php endif ?>
 <?php if ($err): ?><div class="box msg warn" role="alert"><div class="a1"><?= implode('<br>', array_map('e', $err)) ?></div></div><?php endif ?>
 <?php if ($show): ?><div class="box"><div class="cat">Save this as config.php</div><div class="a1 post"><p>The database connection works, but the web server is not allowed to write to the app folder. That is a safe setup. Create <b><?= e(CONFIG_FILE) ?></b> with this content, then continue.</p><pre><?= e($show) ?></pre><p><a class="btn" href="<?= e(url('/')) ?>">Continue</a></p></div></div>

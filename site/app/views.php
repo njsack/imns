@@ -10,22 +10,14 @@ function folder(string $c = ''): string { return '<svg class="fold ' . $c . '" v
 function box(string $title, string $body, string $id = '', bool $h = false): string {
     return '<section class="box"' . ($id ? " id=\"$id\"" : '') . '><div class="cat">' . ($h ? '<h2>' . e($title) . '</h2>' : e($title)) . "</div>$body</section>";
 }
-function header_art(): string { return <<<'S'
-<svg viewBox="0 0 520 128" aria-hidden="true">
- <defs><linearGradient id="ha" x2="0" y2="1"><stop stop-color="#4a5876"/><stop offset="1" stop-color="#1b2338"/></linearGradient><linearGradient id="hb" x2="0" y2="1"><stop stop-color="#1a2136"/><stop offset="1" stop-color="#0b0f1b"/></linearGradient><linearGradient id="hc" x2="0" y2="1"><stop stop-color="#f2f5fb"/><stop offset="1" stop-color="#a3b0cb"/></linearGradient></defs>
- <g fill="none" stroke="#fff" stroke-opacity=".28" stroke-width="3"><path d="M0 104H70L100 74H190M30 128L66 92H118L150 60H200M120 128L140 108H205M360 60H384M360 88H384"/></g>
- <g fill="none" stroke="#fff" stroke-opacity=".7" stroke-width="3"><circle cx="100" cy="74" r="4"/><circle cx="150" cy="60" r="4"/></g>
- <path fill="#00000040" d="M204 118h166l10 10H214zM388 118h112l12 10H398z"/>
- <rect x="200" y="14" width="164" height="106" rx="6" fill="url(#hb)" stroke="#dbe4f8" stroke-width="2"/><path d="M200 32V20q0-6 6-6h152q6 0 6 6v12z" fill="url(#hc)"/>
- <g><circle cx="212" cy="23" r="4" fill="#e2592c"/><circle cx="225" cy="23" r="4" fill="#e8b13a"/><circle cx="238" cy="23" r="4" fill="#46b552"/></g>
- <g fill="none" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"><path stroke="#6fe08b" d="M214 46l9 7-9 7"/><path stroke="#c9d6f2" d="M234 53h44M288 53h18M214 74h30M254 74h62M214 90h52"/><path stroke="#ff9a4a" d="M276 90h26"/><path stroke="#6fe08b" d="M214 101l7 5-7 5"/></g><rect class="cur" x="231" y="100" width="9" height="13" fill="#c9d6f2"/>
- <g transform="translate(384 10)"><rect width="116" height="110" rx="5" fill="#10172a" stroke="#dbe4f8" stroke-width="2"/>
-  <g fill="url(#ha)" stroke="#0a0e1a"><path d="M8 8h100v21H8zM8 33h100v21H8zM8 58h100v21H8zM8 83h100v19H8z"/></g>
-  <g stroke="#0a0e1a" stroke-width="3"><path d="M50 13v11M57 13v11M64 13v11M71 13v11M78 13v11M50 38v11M57 38v11M64 38v11M71 38v11M78 38v11M50 63v11M57 63v11M64 63v11M71 63v11M78 63v11M50 88v9M57 88v9M64 88v9M71 88v9M78 88v9"/></g>
-  <g fill="#6fe08b"><circle cx="18" cy="18" r="3.500"/><circle cx="18" cy="43" r="3.500"/><circle cx="18" cy="68" r="3.500"/><circle cx="18" cy="92" r="3.500"/><circle cx="30" cy="43" r="3.500"/></g><g fill="#ff8a3c"><circle cx="30" cy="18" r="3.500"/><circle cx="30" cy="68" r="3.500"/><circle cx="30" cy="92" r="3.500"/></g>
-  <g fill="#8d9bb8"><path d="M88 12h14v13H88zM88 37h14v13H88zM88 62h14v13H88zM88 86h14v12H88z"/></g></g>
-</svg>
-S; }
+/** The line above the header. Plain text plus [b], [i] and [url=...]. Gone for a reader who closed it, until the message changes. */
+function notice(): string {
+    $t = trim(setting('notice_text')); if (!on('notice_on') || $t === '') return '';
+    $id = substr(hash('sha256', $t), 0, 16); if (($_COOKIE['imns_notice'] ?? '') === $id) return '';
+    $h = swap('~\[url=([^\]\s]+)\](.*?)\[/url\]~is', fn($m) => '<a href="' . e(safe_link(html_entity_decode($m[1], ENT_QUOTES | ENT_HTML5))) . '">' . $m[2] . '</a>', e($t));
+    foreach (['b', 'i'] as $c) $h = swap("~\[$c\](.*?)\[/$c\]~is", fn($m) => "<$c>$m[1]</$c>", $h);
+    return '<div id="notice" role="region" aria-label="Notice"><div><p>' . $h . '</p><button type="button" class="min" data-notice="' . $id . '" aria-label="Close this notice" hidden>&times;</button></div></div>' . "\n";
+}
 
 /** $o: h1, crumb [[label,url]], desc, canonical, side (bool), menu and tabs (control panel html), robots */
 function page(string $title, string $main, array $o = []): void {
@@ -49,14 +41,15 @@ function page(string $title, string $main, array $o = []): void {
 <?php endif; if (on('feed_on')): ?><link rel="alternate" type="application/rss+xml" title="<?= e($site) ?>" href="<?= e(url('/feed.xml')) ?>">
 <?php endif ?>
 <link rel="stylesheet" href="<?= e(asset('style.css')) ?>">
-<?php if ($admin || $withSide): ?><link rel="stylesheet" href="<?= e(asset('widgets.css')) ?>">
+<?php if ($style !== 'art' && isset(header_arts()[$style]) || !empty($o['heads'])): ?><link rel="stylesheet" href="<?= e(asset('headers.css')) ?>">
+<?php endif; if ($admin || $withSide): ?><link rel="stylesheet" href="<?= e(asset('widgets.css')) ?>">
 <?php endif; if ($admin): ?><link rel="stylesheet" href="<?= e(asset('admin.css')) ?>">
 <?php endif ?>
 </head>
 <body data-base="<?= e(base()) ?>" data-csrf="<?= csrf() ?>">
-<div id="page">
+<?= $admin ? '' : notice() ?><div id="page">
 <header id="top"<?php if ($style === 'image' && setting('banner_file') !== ''): ?> style="background-image:url('<?= e(url('/uploads/' . setting('banner_file'))) ?>')"<?php endif ?>>
-<?= $style === 'art' ? header_art() : '' ?>
+<?= header_art($style) ?>
 <a href="<?= e(url('/')) ?>"><?= e($site) ?></a><p><?= e(setting('tagline')) ?></p>
 </header>
 <nav class="menu" aria-label="<?= $admin ? 'Control panel' : 'Main' ?>"><?php
@@ -83,7 +76,9 @@ function page(string $title, string $main, array $o = []): void {
 <?php endif ?><script<?= $ns ?> src="<?= e(asset('site.js')) ?>"></script>
 <?php if (str_contains($side . $main, 'class="wf"')): ?><script<?= $ns ?> src="<?= e(asset('widgets.js')) ?>"></script>
 <?php endif ?>
-<?php foreach ($o['js'] ?? [] as $j): ?><script<?= $ns ?> src="<?= e(asset($j)) ?>"></script>
+<?php if (!$admin && on('snow')): ?><script<?= $ns ?> src="<?= e(asset('snow.js')) ?>"></script>
+<?php endif;
+foreach ($o['js'] ?? [] as $j): ?><script<?= $ns ?> src="<?= e(asset($j)) ?>"></script>
 <?php endforeach ?>
 </body></html><?php
 }

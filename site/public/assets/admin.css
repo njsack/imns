@@ -56,3 +56,6 @@ dialog{border:1px solid var(--frame);padding:1px;background:var(--line);color:va
  .panel nav.menu a,.panel nav.menu a:not(.write){flex:1 0 auto;padding:10px 6px;font-size:12px;border-bottom:0;border-right:1px solid #ffffff4d}.panel nav.menu a:last-child{border-right:0}.panel nav.menu .write span{display:none}
  .panel .tb{top:39px}.cp aside{position:static}.cp aside .cat{display:none}.cp aside .catl{grid-template-columns:repeat(2,minmax(0,1fr))}.cp aside .catl a{min-height:36px;padding:5px 8px;font-size:12px}.cp aside .fold{display:none}}
 #navpv{margin:0;border-width:0 0 1px}#navpv a{cursor:default}
+.hpick{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:10px}.hopt{cursor:pointer;font-size:12px;display:grid;gap:5px}.hv{position:relative;display:block;height:64px;overflow:hidden;border:1px solid var(--frame);border-radius:3px;background:linear-gradient(var(--top1),var(--top2)) center/cover}.hv svg{position:absolute;right:0;top:0;height:100%}.hv .wide{width:100%}
+.hopt:has(:checked) .hv{outline:3px solid var(--new);outline-offset:1px}.hopt:has(:checked){font-weight:bold}
+.hopt:not(:hover):not(:has(:checked)) .hv *{animation-play-state:paused!important}
