@@ -6,4 +6,5 @@ return [
     'db_name' => 'imns', 'db_user' => 'imns', 'db_pass' => '',
     'app_key' => '',            // long random string: openssl rand -hex 32
     'debug' => false,           // true shows errors in the browser; never on a public site
+    // 'auth' => 'internal',    // forces the IMNS login back on if external login locks you out
 ];

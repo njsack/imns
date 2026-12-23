@@ -2,7 +2,7 @@
 declare(strict_types=1);
 /* Core helpers: database, settings, sessions, URLs, dates. */
 
-const IMNS_VERSION = '1.2.0';
+const IMNS_VERSION = '1.3.0';
 define('ROOT', dirname(__DIR__));
 define('CONFIG_FILE', ROOT . '/config.php');
 define('UPLOADS', ROOT . '/public/uploads');
@@ -85,7 +85,7 @@ function when(?string $utc): string { return fmt($utc, setting('date_format') . 
 function day(?string $utc): string { return fmt($utc, setting('date_format')); }
 function to_utc(string $local): ?string { try { return $local === '' ? null : (new DateTime($local, tz()))->setTimezone(new DateTimeZone('UTC'))->format('Y-m-d H:i:s'); } catch (Exception) { return null; } }
 
-/* ---- Session, CSRF, login ---- */
+/* ---- Session and CSRF ---- */
 function is_https(): bool { return (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') || ($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https'; }
 function start_session(): void {
     session_name('imns');
@@ -102,18 +102,6 @@ function flash(string $m, string $kind = 'ok'): void { $_SESSION['flash'][] = [$
 function ip(): string { return $_SERVER['REMOTE_ADDR'] ?? ''; }
 function visitor(string $salt = ''): string { return hash_hmac('sha256', ip() . '|' . ($_SERVER['HTTP_USER_AGENT'] ?? '') . '|' . $salt, (string)config('app_key')); }
 function ip_key(): string { return hash_hmac('sha256', ip(), (string)config('app_key')); }
-function user(): ?array {
-    static $u = false;
-    if ($u === false) {
-        $u = empty($_SESSION['uid']) ? null : row('SELECT * FROM users WHERE id=?', [$_SESSION['uid']]);
-        if ($u && !hash_equals($_SESSION['pw'] ?? '', login_print($u))) $u = null;
-    }
-    return $u;
-}
-/** Changing the password or two-factor login changes this, which logs out every other session. */
-function login_print(array $u): string { return substr(hash('sha256', $u['password'] . $u['totp_secret']), 0, 20); }
-function log_in(array $u): void { session_regenerate_id(true); $_SESSION['uid'] = $u['id']; $_SESSION['pw'] = login_print($u); unset($_SESSION['csrf'], $_SESSION['twofa']); }
-function owner(): array { static $o = null; return $o ??= row('SELECT * FROM users ORDER BY id LIMIT 1'); }
 
 function fail(int $code, string $msg): never {
     global $path, $method;
