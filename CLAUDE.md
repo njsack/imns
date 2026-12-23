@@ -8,7 +8,8 @@ A personal blog about code and Linux administration that looks like an early-200
 - `site/app/boot.php` sets headers and routes to `public.php` (readers) or `admin.php` (control panel).
 - `site/app/`: `lib.php` helpers, `views.php` page frame and built-in boxes, `content.php` HTML clean-up and BB codes, `widgets.php` sidebar, `history.php` versions and redirects, `login.php` staying logged in and external login, `mail.php` sending (internal or SMTP), provider settings, the email queue and every message, `headers.php` header artwork (moved by `headers.css`), `images.php` removes hidden details from uploads, `sessions.php` visitor sessions in the database, `twofactor.php`, `captcha.php`, `settings.php` option definitions, `migrate.php` database changes, `install.php` and `seed.php` first run.
 - `site/public/assets/`: `style.css` (colors are variables at the top), `admin.css`, `widgets.css`, `headers.css`, `snow.js`, `site.js`, `admin.js`, `editor.js`. `hljs/` and `qrcode.js` are third party: do not edit.
-- `compose.yaml`, `php/`, `setup.sh`, `backup.sh`, `systemd/`, `deploy/` run it in Docker. See `docs/docker.md`.
+- `setup.sh` is the guided install and update in Docker. It writes `.env`, which picks the compose files: `compose.yaml` (PHP and database), plus `compose.web.yaml` (Caddy with HTTPS) or `compose.local.yaml` (localhost only). `php/`, `backup.sh`, `systemd/` and `deploy/` (Caddyfiles, `config.docker.php`) belong to it. See `docs/docker.md`.
+- `install.php` only answers to someone with the `setup_code` from `config.php`.
 
 ## Run it locally
 
@@ -63,8 +64,10 @@ There are no automated tests yet. Until there are, run `php -l` on changed files
 
 Docker and Caddy settings should not need to change for any of this.
 
-## Deploy
+## Releases and the live site
 
-The server checks `main` every minute and puts it live by itself, so **anything pushed or merged to `main` is in production about a minute later**. Work on a branch and open a pull request. Merge only when the change has been tried.
+Others install and update from releases, by hand, with `setup.sh`. Nothing in this repository updates a server by itself, and it should stay that way: do not add a tool that runs new code unattended.
 
-A deploy covers `site/app`, `site/bin`, `site/public/assets` and `site/public/index.php`. Changes to `compose.yaml`, `php/` or the shell scripts have to be copied to the server by hand. See `docs/deploy.md`.
+imns.dev is the exception. Its server has a private tool, not in this repository, that checks `main` every minute, so **anything pushed or merged to `main` is in production there about a minute later**. Work on a branch and open a pull request. Merge only when the change has been tried.
+
+That covers `site/app`, `site/bin`, `site/public/assets` and `site/public/index.php`. Changes to the compose files, `php/` or the shell scripts have to be copied to that server by hand. It runs `compose.yaml` without an `.env`, behind its own Caddy and Authelia, so `compose.yaml` and `setup.sh` have to keep working that way.

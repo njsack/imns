@@ -5,4 +5,4 @@ After=docker.service
 
 [Service]
 Type=oneshot
-ExecStart=/home/nick/docker/imns/backup.sh
+ExecStart="@DIR@/backup.sh"

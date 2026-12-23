@@ -1,0 +1,53 @@
+# Web server settings for the built-in Caddy (compose.web.yaml and compose.local.yaml).
+# Running your own? Start from Caddyfile.example.
+{$IMNS_HOSTS} {
+	log
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		-Server
+		-Via
+	}
+	@www host {$IMNS_WWW:www.invalid}
+	redir @www {$IMNS_URL}{uri} permanent
+
+	root * /srv/imns/public
+	encode zstd gzip
+
+	request_body {
+		max_size 12MB
+	}
+
+	route {
+		# Nobody may claim to be logged in by a proxy, because there is none in front.
+		request_header -Remote*
+
+		@hidden path */.*
+		respond @hidden 404
+
+		@notimage {
+			path /uploads/*
+			not path *.jpg *.png *.gif *.webp
+		}
+		respond @notimage 404
+
+		handle /assets/* {
+			header Cache-Control "public, max-age=2592000"
+			file_server
+		}
+
+		handle /uploads/* {
+			header Cache-Control "public, max-age=2592000"
+			header Content-Security-Policy "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'"
+			file_server
+		}
+
+		rewrite * /index.php
+		reverse_proxy imns-php:9000 {
+			transport fastcgi {
+				split .php
+			}
+		}
+	}
+}

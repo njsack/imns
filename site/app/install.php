@@ -5,13 +5,21 @@ start_session(true);
 header('X-Frame-Options: DENY');
 $err = []; $show = ''; $have = (bool)config(); $exists = $have && val("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name='users'");
 $need = array_filter(['pdo_mysql', 'mbstring', 'dom', 'fileinfo', 'gd', 'openssl'], fn($x) => !extension_loaded($x));
-if ($method === 'POST') {
+// Until the account exists, only someone with the setup code may go on. setup.sh prints it, and step 1 below makes one.
+$plain = fn($s) => strtoupper((string)preg_replace('/[^a-z0-9]/i', '', $s)); $code = $plain((string)config('setup_code'));
+$try = $method === 'POST' ? post('setup_code') : get('setup'); $in = $code === '' || hash_equals($code, (string)($_SESSION['setup_code'] ?? ''));
+if (!$in && $try !== '') {
+    if (hash_equals($code, $plain($try))) { $_SESSION['setup_code'] = $code; redirect(url('/')); }
+    sleep(1); $err[] = 'That is not the setup code.';
+}
+if ($method === 'POST' && $in) {
     if (!hash_equals(csrf(), post('csrf'))) $err[] = 'Your session expired. Try again.';
     if ($need) $err[] = 'Install the missing PHP extensions first.';
     if (!$have) {
-        $c = ['db_host' => post('db_host') ?: 'localhost', 'db_port' => (int)post('db_port') ?: 3306, 'db_socket' => '', 'db_name' => post('db_name'), 'db_user' => post('db_user'), 'db_pass' => (string)($_POST['db_pass'] ?? ''), 'app_key' => bin2hex(random_bytes(32)), 'debug' => false];
+        $c = ['db_host' => post('db_host') ?: 'localhost', 'db_port' => (int)post('db_port') ?: 3306, 'db_socket' => '', 'db_name' => post('db_name'), 'db_user' => post('db_user'), 'db_pass' => (string)($_POST['db_pass'] ?? ''), 'app_key' => bin2hex(random_bytes(32)), 'debug' => false, 'setup_code' => strtoupper(implode('-', str_split(bin2hex(random_bytes(8)), 4)))];
         if (!$err) try { connect($c); } catch (PDOException $x) { $err[] = 'Could not connect: ' . $x->getMessage(); }
         if (!$err) {
+            $_SESSION['setup_code'] = $plain($c['setup_code']);
             $php = "<?php\nreturn " . var_export($c, true) . ";\n";
             if (@file_put_contents(CONFIG_FILE, $php) !== false) { @chmod(CONFIG_FILE, 0640); redirect(url('/')); }
             $show = $php;
@@ -47,6 +55,7 @@ $css = fn($n) => e(asset($n));
 <?php if ($need): ?><div class="box msg warn"><div class="a1">Missing PHP extensions: <?= e(implode(', ', $need)) ?>. Install them and reload this page.</div></div><?php endif ?>
 <?php if ($err): ?><div class="box msg warn" role="alert"><div class="a1"><?= implode('<br>', array_map('e', $err)) ?></div></div><?php endif ?>
 <?php if ($show): ?><div class="box"><div class="cat">Save this as config.php</div><div class="a1 post"><p>The database connection works, but the web server is not allowed to write to the app folder. That is a safe setup. Create <b><?= e(CONFIG_FILE) ?></b> with this content, then continue.</p><pre><?= e($show) ?></pre><p><a class="btn" href="<?= e(url('/')) ?>">Continue</a></p></div></div>
+<?php elseif (!$in): ?><form class="box" method="post"><div class="cat">Setup code</div><?= $csrf ?><div class="a1 post"><p>This blog is not set up yet. If it is yours, enter the setup code. <b>setup.sh</b> printed it at the end, and it is in <b>config.php</b>.</p><p><input name="setup_code" aria-label="Setup code" autocomplete="off" autofocus required></p></div><div class="head act2"><button class="btn">Continue</button></div></form>
 <?php elseif (!$have): ?><form class="box" method="post"><div class="cat">Step 1 of 2: database</div><?= $csrf . $f('db_host', 'Host', 'localhost') . $f('db_port', 'Port', '3306', 'type="number" required') . $f('db_name', 'Database name', 'imns', 'required', 'Create the empty database and its user first. The README has the commands.') . $f('db_user', 'User', 'imns') . $f('db_pass', 'Password', '', 'type="password" autocomplete="off"') ?><div class="head act2"><button class="btn">Continue</button></div></form>
 <?php else: $tz = post('timezone') ?: 'America/Chicago'; ?><form class="box" method="post"><div class="cat">Step 2 of 2: your site and account</div><?= $csrf . $f('site_name', 'Site name', 'IMNS') . $f('tagline', 'Tagline', 'Code development and Linux administration', '') . $f('site_url', 'Site address', (is_https() ? 'https' : 'http') . '://' . ($_SERVER['HTTP_HOST'] ?? 'localhost') . base()) ?>
 <div class="f"><div class="a2"><label for="timezone"><b>Time zone</b></label></div><div class="a1"><select id="timezone" name="timezone"><?php foreach (DateTimeZone::listIdentifiers() as $z) echo '<option' . ($z === $tz ? ' selected' : '') . '>' . e($z) . '</option>' ?></select></div></div>

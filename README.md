@@ -2,23 +2,33 @@
 
 A small blog with a classic bulletin board look. Plain PHP and MySQL, no Composer, no build step.
 
-**Needs:** PHP 8.1+ with pdo_mysql, mbstring, dom, fileinfo, openssl and gd (intl helps with accented titles). MySQL 8 or MariaDB 10.4+. nginx or Apache.
+## Quick start
 
-Run it in Docker with [docs/docker.md](docs/docker.md), or directly on a server as below. To work on the code, start with [CLAUDE.md](CLAUDE.md).
-
-## Install
-
-On Debian or Ubuntu:
+On a Linux machine with [Docker](https://docs.docker.com/engine/install/), in the folder you downloaded:
 
 ```bash
-sudo apt install php-fpm php-mysql php-mbstring php-xml php-gd php-intl
-sudo mkdir -p /var/www/imns && sudo unzip imns.zip -d /var/www      # creates /var/www/imns
+sudo ./setup.sh
+```
+
+It asks how people will reach the blog, does the rest and prints a link to finish in your browser. Pick "Only on this machine" to just try it out. More in [docs/docker.md](docs/docker.md).
+
+To work on the code, start with [CLAUDE.md](CLAUDE.md).
+
+## Install without Docker
+
+**Needs:** PHP 8.1+ with pdo_mysql, mbstring, dom, fileinfo, openssl and gd (intl helps with accented titles). MySQL 8 or MariaDB 10.4+. nginx or Apache.
+
+On Debian or Ubuntu, in the folder you downloaded:
+
+```bash
+sudo apt install nginx mariadb-server php-fpm php-mysql php-mbstring php-xml php-gd php-intl
+sudo cp -r site /var/www/imns
 sudo chown -R root:www-data /var/www/imns
 sudo find /var/www/imns -type d -exec chmod 750 {} + && sudo find /var/www/imns -type f -exec chmod 640 {} +
 sudo chown www-data: /var/www/imns/public/uploads && sudo chmod 755 /var/www/imns/public/uploads
 ```
 
-Create the database:
+Create the database. `sudo mariadb` opens the prompt for these lines:
 
 ```sql
 CREATE DATABASE imns CHARACTER SET utf8mb4;
@@ -26,9 +36,9 @@ CREATE USER 'imns'@'localhost' IDENTIFIED BY 'a-long-password';
 GRANT ALL ON imns.* TO 'imns'@'localhost';
 ```
 
-1. Copy `site/server/nginx.conf` or `site/server/apache.conf`, change the domain, and reload the web server. The web root must be the `public` folder, never the folder above it.
+1. Copy `server/nginx.conf` or `server/apache.conf` from `/var/www/imns` into your web server's settings, change the domain, and reload the web server. The web root must be the `public` folder, never the folder above it.
 2. Turn on HTTPS.
-3. Open the site **right away**. Until you create the account, anyone who finds the address can run the installer.
+3. Open the site and enter the database details. From then on the installer only answers to your browser, or to the setup code in `config.php`.
 4. With the permissions above the web server can't write `config.php`, so the installer shows you the content. Save it as `/var/www/imns/config.php`, then: `sudo chown root:www-data config.php && sudo chmod 640 config.php`.
 
 The control panel is at `/admin`.
@@ -37,10 +47,12 @@ The control panel is at `/admin`.
 
 PHP's default limit is 2 MB. In php.ini set `upload_max_filesize = 10M` and `post_max_size = 12M`, then restart php-fpm.
 
-### Try it on your own machine
+### Try it without a web server
+
+You still need a database.
 
 ```bash
-php -S localhost:8080 -t public public/index.php
+cd site && php -S localhost:8080 -t public public/index.php
 ```
 
 ## Writing
@@ -78,7 +90,9 @@ The GitHub widget calls api.github.com from the server, at most once an hour, an
 - **Behind a proxy or Cloudflare:** set up nginx `real_ip` or Apache `mod_remoteip`. Otherwise every visitor shares one address, and comment and login limits hit everyone at once.
 - **Email** can go out in two ways, set under Control panel > Email, which also has every notification option, a test button and a log. External sending uses a mail provider's SMTP server, with settings filled in for the common ones; the server must be allowed to connect out on port 587 or 465. Internal sending needs no provider: IMNS hands messages straight to the receiving mail servers. That needs outgoing port 25, an SPF record and reverse DNS, and messages are not signed with DKIM. The SMTP password is encrypted with `app_key`.
 
-## Updating
+## Updating without Docker
+
+With Docker, see [docs/docker.md](docs/docker.md#updates).
 
 1. Back up the database first (see Upkeep).
 2. Replace the `app`, `bin` and `public/assets` folders with the new ones. Keep `config.php` and `public/uploads`.
