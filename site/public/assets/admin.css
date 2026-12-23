@@ -16,9 +16,9 @@
 .opts{display:grid;gap:5px;margin-bottom:8px}.opts div{display:flex;gap:8px;align-items:center}.opts input{flex:1}
 
 /* Editor */
-.edt{display:grid;gap:6px}.ed{border:1px solid var(--frame);background:var(--field)}
+.edt{display:grid;gap:6px}.ed{border:1px solid var(--rim);border-radius:4px;background:var(--field)}
 .tb{position:sticky;top:0;z-index:2;display:flex;flex-wrap:wrap;gap:3px;padding:5px;background:linear-gradient(var(--alt1),var(--alt2));border-bottom:1px solid var(--frame)}
-.tb button,.tb select{height:32px;min-width:32px;padding:0 8px;font:13px Verdana,"DejaVu Sans",sans-serif;color:var(--ink);background:var(--alt1);border:1px solid var(--line);cursor:pointer}.tb button:hover,.tb button[aria-pressed=true]{background:var(--field);border-color:var(--cat2)}.tb button[aria-pressed=true]{box-shadow:inset 0 1px 3px #0005}
+.tb button,.tb select{height:32px;min-width:32px;padding:0 8px;font:13px Verdana,"DejaVu Sans",sans-serif;color:var(--ink);background-color:var(--alt1);border:1px solid var(--rim);border-radius:4px;cursor:pointer}.tb select{padding-right:26px}.tb button:hover,.tb button[aria-pressed=true]{background:var(--field);border-color:var(--cat2)}.tb button[aria-pressed=true]{box-shadow:inset 0 1px 3px #0005}
 .tb svg{width:17px;height:17px;display:block;fill:none;stroke:currentColor;stroke-width:2}.tb i.g{width:1px;background:var(--line);margin:3px 2px}
 .area{min-height:380px;max-height:70vh;overflow:auto;padding:12px!important;outline-offset:-2px}.area:empty::before{content:"Write your post...";color:var(--dim)}
 .area blockquote{margin:22px 0;border:1px solid var(--frame);box-shadow:inset 0 0 0 1px var(--line);background:var(--alt2);padding:8px}.area blockquote[data-cite]::before{content:"Originally posted by " attr(data-cite);display:block;font-size:12px;font-weight:bold}.area blockquote:not([data-cite])::before{content:"Quote:";display:block;font-size:12px}
