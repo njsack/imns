@@ -14,7 +14,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: PHP
         run: find site -name '*.php' -print0 | xargs -0 -n1 php -l
       - name: Shell scripts
@@ -23,7 +23,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Set up in Docker, as a new user would
         run: printf '3\n' | sudo script -qec ./setup.sh /dev/null
       - name: Install the blog and open its pages
