@@ -46,6 +46,10 @@ input[type=radio],input[type=checkbox]{accent-color:var(--btn1);width:16px;heigh
 .msg>div{padding:10px 12px;font-weight:bold;border-left:6px solid #3f9a3a}.msg.warn>div{border-left-color:var(--new)}
 
 /* ---- Notice above the header, and snow ---- */
+/* It lies over the header, so the page never moves. What is in the header makes room for it. */
+#notice{position:absolute;top:0;left:0;right:0;z-index:20;box-shadow:0 2px 6px #0005;transition:transform .35s ease-in}#notice.in{animation:drop .45s ease-out}#notice.out{transform:translateY(calc(-100% - 8px))}@keyframes drop{from{transform:translateY(calc(-100% - 8px))}}
+#page>header>a,#page>header>svg{transition:transform .35s ease-in;transform-origin:100% 0}#notice:not(.out)~#page>header>a{transform:translateY(16px)}#notice:not(.out)~#page>header>svg:not(.wide){transform:translateY(33px) scale(.74)}
+#notice.in:not(.out)~#page>header>a,#notice.in:not(.out)~#page>header>svg:not(.wide){animation:room .45s ease-out}@keyframes room{from{transform:none}}
 #notice{background:var(--head);color:#fff;font-size:12px;border-bottom:1px solid var(--frame)}#notice>div{max-width:1180px;margin:auto;padding:5px 12px;display:flex;gap:10px;align-items:center}#notice p{flex:1;text-align:center;overflow-wrap:anywhere}#notice a{color:#fff}
 #snow{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:50;color:var(--snow);--snow:light-dark(#7f95bd,#fff)}
 
@@ -127,7 +131,7 @@ aside .a1,aside .a2{font-size:12px}.about{display:flex;flex-wrap:wrap;gap:8px 10
 footer{margin:0 -12px -16px;background:var(--head);color:#fff;font-size:12px;padding:9px 12px;display:flex;flex-wrap:wrap;gap:4px 16px;justify-content:space-between}footer a,footer a:hover{color:#fff}
 
 @media(max-width:860px){#archive tr:not(.pv)>:nth-child(5){display:none}}
-@media(max-width:640px){header{height:108px}header svg{top:10px;height:62px;right:8px}header a{top:20px}.menu a{flex:1 0 30%;padding:10px 6px}.menu a:nth-child(3n){border-right:0}button.min{width:30px;height:30px}#crumb,#cols{grid-template-columns:minmax(0,1fr)}.menu a{border-bottom:1px solid #ffffff26}}
+@media(max-width:640px){#page>header>a{transform-origin:0 0}#page>header>svg{transition:opacity .35s}#notice:not(.out)~#page>header>a{transform:translateY(34px) scale(.85)}#page>header>p{transition:transform .35s ease-in}#notice:not(.out)~#page>header>p{transform:translateY(11px)}#notice.in:not(.out)~#page>header>p{animation:room .45s ease-out}#notice:not(.out)~#page>header>svg:not(.wide){transform:none;opacity:0;animation:none}header{height:108px}header svg{top:10px;height:62px;right:8px}header a{top:20px}.menu a{flex:1 0 30%;padding:10px 6px}.menu a:nth-child(3n){border-right:0}button.min{width:30px;height:30px}#crumb,#cols{grid-template-columns:minmax(0,1fr)}.menu a{border-bottom:1px solid #ffffff26}}
 @media(max-width:560px){.ctiles{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:400px){#archive td{padding:7px 5px}#archive th a{padding:8px 5px}#archive td:first-child{width:34px;padding:4px 0}.fbtn{padding:4px}#archive td>a{font-size:13px}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}

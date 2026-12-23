@@ -16,7 +16,7 @@ function setting_groups(): array {
         'week_start' => ['select', 'Calendar week starts on', '0', '', ['0' => 'Sunday', '1' => 'Monday']],
         'revisions_keep' => ['number', 'Versions to keep per post', '25', 'Older ones are removed when you save. 0 keeps every version.'],
         'notice_on' => ['bool', 'Show a notice above the header', '0', 'A slim line across the top of every page. Visitors can close it.'],
-        'notice_text' => ['text', 'Notice', '', 'Up to 300 characters. You can use [b]bold[/b], [i]italic[/i] and [url=/posts]a link[/url]. People who closed it see it again when you change the text.', 300],
+        'notice_text' => ['text', 'Notice', '', 'Up to 300 characters. It lies over the top of the header, so one or two lines look best. You can use [b]bold[/b], [i]italic[/i] and [url=/posts]a link[/url]. People who closed it see it again when you change the text.', 300],
         'offline' => ['bool', 'Take the site offline', '0', 'Visitors see the message below. You can still browse while logged in.'],
         'offline_message' => ['area', 'Offline message', 'The board is down for maintenance. Please check back soon.', ''],
     ]],
