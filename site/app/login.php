@@ -56,5 +56,5 @@ function external_login(): void {
         error_log('IMNS: external login refused from ' . ip()); log_out();
         fail(403, proxy_user() === '' ? "This control panel uses external login, but the proxy did not say who you are. Check the proxy, or add 'auth' => 'internal' to config.php to use the IMNS login." : 'You are logged in to the proxy as a user who cannot open this control panel.');
     }
-    if (!user()) log_in(owner());
+    if (!user()) { log_in(owner()); mail_new_login(); }
 }

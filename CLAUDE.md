@@ -6,7 +6,7 @@ A personal blog about code and Linux administration that looks like an early-200
 
 - `site/` is the application. `site/public/` is the only web root; `site/public/index.php` receives every request.
 - `site/app/boot.php` sets headers and routes to `public.php` (readers) or `admin.php` (control panel).
-- `site/app/`: `lib.php` helpers, `views.php` page frame and built-in boxes, `content.php` HTML clean-up and BB codes, `widgets.php` sidebar, `history.php` versions and redirects, `login.php` staying logged in and external login, `twofactor.php`, `captcha.php`, `settings.php` option definitions, `migrate.php` database changes, `install.php` and `seed.php` first run.
+- `site/app/`: `lib.php` helpers, `views.php` page frame and built-in boxes, `content.php` HTML clean-up and BB codes, `widgets.php` sidebar, `history.php` versions and redirects, `login.php` staying logged in and external login, `mail.php` SMTP, the email queue and every message, `twofactor.php`, `captcha.php`, `settings.php` option definitions, `migrate.php` database changes, `install.php` and `seed.php` first run.
 - `site/public/assets/`: `style.css` (colors are variables at the top), `admin.css`, `widgets.css`, `site.js`, `admin.js`, `editor.js`. `hljs/` and `qrcode.js` are third party: do not edit.
 - `compose.yaml`, `php/`, `setup.sh`, `backup.sh`, `systemd/`, `deploy/` run it in Docker. See `docs/docker.md`.
 
@@ -34,6 +34,7 @@ There are no automated tests yet. Until there are, run `php -l` on changed files
 - Dates are stored in UTC and shown with `fmt()`, `day()` or `when()`.
 - The app cannot write to its own code in production. Only `public/uploads` is writable.
 - PHP in production has no `exec`, `proc_open`, `putenv` or mail program, and `open_basedir` is on.
+- Email goes through `mail_queue()`, never `mail()`. Write to readers only after they confirm, and always with a link to stop.
 - New option: add a line to `settings.php`. It gets a field, a default and storage.
 - Database change: raise `DB_VERSION` and add a step to `migrate.php` that is safe to run twice. `schema.sql` stays as of 1.0.
 - Raise `IMNS_VERSION` in `lib.php` for each release and tag it `vX.Y.Z`.

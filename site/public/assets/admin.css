@@ -2,7 +2,7 @@
 #cols.cp{grid-template-columns:clamp(190px,22%,230px) minmax(0,1fr)}
 .f{display:grid;grid-template-columns:minmax(0,34%) minmax(0,1fr);gap:1px}.f .s{margin-top:3px}
 .f input:not([type=radio],[type=checkbox],[type=file],.num),.f textarea,.edt>input,.edt>textarea,.edt>.ed{width:100%}.f textarea{resize:vertical;display:block}.f input[type=datetime-local]{width:auto}
-.num{width:90px}.yn{margin-right:16px;display:inline-flex;gap:6px;align-items:center;min-height:32px}
+.num{width:90px}.yn{margin-right:16px}
 .act2{align-items:center;justify-content:flex-start;flex-wrap:wrap;padding:8px}.btn.red{background:linear-gradient(#c8604e,#8c2818)}.btn.go{background:linear-gradient(#ff9a4a,#b8440c)}
 .tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:1px}.tiles a{text-decoration:none;font-size:12px}.tiles b{display:block;font-size:26px;line-height:1.2}
 .warnlist{border-left:6px solid var(--new)}

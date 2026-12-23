@@ -31,7 +31,7 @@ function cp(string $title, string $main, array $o = []): void {
     $pend = (int)val("SELECT COUNT(*) FROM comments WHERE status='pending'");
     $menu = ['Content' => ['' => 'Dashboard', 'posts/new' => 'Write a post', 'posts' => 'Posts', 'pages' => 'Pages', 'categories' => 'Categories', 'media' => 'Images', 'polls' => 'Polls'],
         'Community' => ['comments' => 'Comments' . ($pend ? " ($pend)" : ''), 'settings/comments' => 'Comment options', 'settings/captcha' => 'Captcha'],
-        'Site options' => ['settings/general' => 'General', 'menu' => 'Menu bar', 'widgets' => 'Sidebar', 'settings/layout' => 'Layout and style', 'settings/feeds' => 'Feed and search engines', 'redirects' => 'Redirects', 'bbcodes' => 'BB codes'],
+        'Site options' => ['settings/general' => 'General', 'menu' => 'Menu bar', 'widgets' => 'Sidebar', 'settings/layout' => 'Layout and style', 'settings/feeds' => 'Feed and search engines', 'settings/email' => 'Email', 'redirects' => 'Redirects', 'bbcodes' => 'BB codes'],
         'You' => ['profile' => 'Profile and avatar', 'security' => 'Two-factor login', 'settings/login' => 'Login options']];
     $here = trim(substr($GLOBALS['path'], 6), '/'); if ($here === 'settings') $here = 'settings/general';
     $best = $here; if (!in_array($here, array_merge(...array_map('array_keys', array_values($menu))), true)) $best = explode('/', $here)[0];
@@ -59,7 +59,7 @@ function errors(array $e): string { return $e ? '<div class="box msg warn" role=
 function login_page(string $method): void {
     if (user()) redirect(url('/admin'));
     $err = []; if (get('restart') === '1') unset($_SESSION['twofa']);
-    $done = function (array $u): never { $to = $_SESSION['after_login'] ?? '/admin'; log_in($u); unset($_SESSION['after_login']); redirect(url($to)); };
+    $done = function (array $u): never { $to = $_SESSION['after_login'] ?? '/admin'; log_in($u); mail_new_login(); unset($_SESSION['after_login']); redirect(url($to)); };
     // The password was right and a code is still needed. That state lasts five minutes.
     $wait = $_SESSION['twofa'] ?? null; $u2 = $wait && $wait['at'] > time() - 300 ? row('SELECT * FROM users WHERE id=?', [$wait['uid']]) : null;
     if ($u2 && !hash_equals($wait['print'], login_print($u2))) $u2 = null;
@@ -67,7 +67,7 @@ function login_page(string $method): void {
     if ($method === 'POST' && !$err) {
         q('DELETE FROM login_attempts WHERE tried_at<?', [now(-900)]);
         $tries = fn($k) => (int)val('SELECT COUNT(*) FROM login_attempts WHERE visitor=?', [$k]);
-        $miss = function (string ...$keys) { foreach ($keys as $k) insert('login_attempts', ['visitor' => $k, 'tried_at' => now()]); error_log('IMNS: failed login from ' . ip()); };
+        $miss = function (string ...$keys) use ($tries) { foreach ($keys as $k) insert('login_attempts', ['visitor' => $k, 'tried_at' => now()]); error_log('IMNS: failed login from ' . ip()); if ($tries(ip_key()) === 5) mail_lockout(); };
         if ($tries(ip_key()) >= 5 || ($u2 && $tries(twofa_key((int)$u2['id'])) >= 10)) $err[] = 'Too many failed logins. Wait 15 minutes and try again.';
         elseif ($u2 && post('do') === 'code') {
             if (second_factor_ok($u2, post('code'))) $done($u2);
@@ -116,6 +116,7 @@ function remove_sample(): never {
 /* ---- Settings ---- */
 function settings_page(string $g, bool $save): void {
     [$title, $fields] = setting_groups()[$g]; $err = [];
+    if ($save && post('do') === 'test' && $g === 'email') { mail_test(); redirect(url('/admin/settings/email')); }
     if ($save && post('do') === 'test') { $r = captcha_ok(); flash($r === true ? 'Captcha passed. It works.' : $r, $r === true ? 'ok' : 'warn'); redirect(url("/admin/settings/$g")); }
     if ($save) {
         $new = [];
@@ -133,14 +134,22 @@ function settings_page(string $g, bool $save): void {
             }
             if ($k === 'site_name' && $v === '') { $err[] = 'The site name cannot be blank.'; continue; }
             if ($k === 'site_url') { $v = rtrim($v, '/'); if (!preg_match('~^https?://[^\s/]+~', $v)) { $err[] = 'The site address must start with http:// or https://.'; continue; } }
-            if ($k === 'admin_email' && $v !== '' && !filter_var($v, FILTER_VALIDATE_EMAIL)) { $err[] = 'The notification email is not valid.'; continue; }
+            if ($k === 'admin_email' && $v !== '' && !filter_var($v, FILTER_VALIDATE_EMAIL)) { $err[] = 'The address for notices is not valid.'; continue; }
+            if ($k === 'mail_from' && $v !== '' && !filter_var($v, FILTER_VALIDATE_EMAIL)) { $err[] = 'The "Send from" address is not valid.'; continue; }
+            if ($k === 'smtp_host' && $v !== '' && !preg_match('/^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$/i', $v)) { $err[] = 'The mail server is only a name, such as smtp.example.com, without https:// or a port.'; continue; }
+            if ($k === 'smtp_port' && ((int)$v < 1 || (int)$v > 65535)) { $err[] = 'The port must be between 1 and 65535.'; continue; }
+            if ($k === 'smtp_pass') $v = seal((string)$_POST[$k]);
             $new[$k] = $v;
         }
         if ($g === 'login' && ($new['auth_mode'] ?? '') === 'external' && ($new['auth_user'] === '' || $new['auth_user'] !== proxy_user())) { // or you would lock yourself out
             $err[] = proxy_user() === '' ? 'External login was not turned on: your proxy is not sending a username.' : 'External login was not turned on: the external username must match the one your proxy sends, ' . proxy_user() . '.';
             unset($new['auth_mode'], $new['auth_user']);
         }
+        if ($g === 'email' && setting('smtp_pass') !== '' && !isset($new['smtp_pass']) && isset($new['smtp_host']) && $new['smtp_host'] !== setting('smtp_host')) { $new['smtp_pass'] = ''; if ($new['smtp_host'] !== '' && $new['smtp_user'] !== '') $err[] = 'The mail server changed, so enter its password. The old one is not sent to a new server.'; }
+        $was = array_map('setting', array_combine(array_keys($new), array_keys($new))); $told = setting('admin_email');
         foreach ($new as $k => $v) save_setting($k, $v);
+        if ($g === 'login' && array_diff_assoc($new, $was)) mail_security('Your login options were changed.');
+        if ($g === 'email' && $told !== '' && $told !== setting('admin_email')) mail_security('The address for notices from your blog was changed.', $told);
         if (!$err) { flash('Settings saved.'); redirect(url("/admin/settings/$g")); }
         array_unshift($err, 'Everything else was saved, but:');
     }
@@ -156,6 +165,7 @@ function settings_page(string $g, bool $save): void {
     }
     if ($g === 'login' && config('auth') === 'internal') $h = '<div class="a1"><b>config.php keeps the IMNS login on.</b> Remove the auth line there to use external login.</div>' . $h;
     $out = errors($err) . form($title, $h, 'Save changes', '', true);
+    if ($g === 'email') $out .= mail_panel();
     if ($g === 'captcha') $out .= '<form class="box" method="post"><div class="cat"><h2>Try it</h2></div>' . csrf_field() . '<input type="hidden" name="do" value="test"><div class="a1">' . (captcha_type() === 'none' ? 'No captcha is active.' : captcha_field() . '<button class="btn">Test this captcha</button>') . '</div></form>';
     cp($title, $out);
 }
@@ -349,6 +359,7 @@ function comments_page(bool $w): void {
         else {
             $in = implode(',', $ids);
             if ($do === 'delete') q("DELETE FROM comments WHERE id IN ($in)"); elseif (isset($tabs[$do])) q("UPDATE comments SET status=? WHERE id IN ($in)", [$do]);
+            if ($do === 'approved') comments_approved($ids);
             flash(count($ids) . ' comment' . (count($ids) === 1 ? '' : 's') . ' updated.');
         }
         redirect(url('/admin/comments', ['status' => $st]));
@@ -367,7 +378,7 @@ function comment_edit(int $id, bool $w): void {
     if ($w) {
         if (post('do') === 'delete') { q('DELETE FROM comments WHERE id=?', [$id]); flash('Comment deleted.'); redirect(url('/admin/comments')); }
         if (post('author') === '' || post('body') === '') $err[] = 'The name and message cannot be blank.';
-        else { update('comments', $id, ['author' => cut(post('author'), 40), 'email' => cut(post('email'), 190), 'body' => cut(post('body'), 60000), 'status' => in_array(post('status'), ['pending', 'approved', 'spam'], true) ? post('status') : $c['status']]); flash('Comment saved.'); redirect(url('/admin/comments')); }
+        else { update('comments', $id, ['author' => cut(post('author'), 40), 'email' => cut(post('email'), 190), 'body' => cut(post('body'), 60000), 'status' => in_array(post('status'), ['pending', 'approved', 'spam'], true) ? post('status') : $c['status']]); comments_approved([$id]); flash('Comment saved.'); redirect(url('/admin/comments')); }
     }
     cp('Edit comment', errors($err) . form('Comment on ' . $c['title'], field('author', 'Name', text_in('author', $c['author'], 'maxlength="40"')) . field('email', 'Email', text_in('email', $c['email'], 'type="email"')) . field('status', 'Status', select_in('status', $c['status'], ['approved' => 'Approved', 'pending' => 'Waiting for approval', 'spam' => 'Spam'])) . field('body', 'Message', area_in('body', $c['body'], 8), 'BB codes work here.') . field('ip', 'Sent from', '<span id="f_ip">' . e($c['ip'] ?: 'unknown') . ', ' . e(when($c['created_at'])) . '</span>'), 'Save', '<span class="sp"></span>' . del_btn('this comment')));
 }
@@ -460,6 +471,7 @@ function profile_page(bool $w): void {
         if (!$err) {
             if ($new !== '') $d['password'] = password_hash($new, PASSWORD_DEFAULT);
             update('users', (int)$u['id'], $d); if ($d['display_name'] !== $u['display_name']) q('UPDATE comments SET author=? WHERE user_id=?', [$d['display_name'], $u['id']]);
+            if ($needs) mail_security('Your username, email or password was changed.');
             if ($new !== '') log_in($d + $u);
             flash('Profile saved.' . ($new !== '' ? ' Other devices have been logged out.' : '')); redirect(url('/admin/profile'));
         }

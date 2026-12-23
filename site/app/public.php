@@ -14,7 +14,8 @@ function public_route(string $path, string $method): void {
         if (str_ends_with($path, '.xml')) { header('Content-Type: text/plain; charset=utf-8'); echo setting('offline_message'); return; }
         page('Offline', '<div class="box"><div class="cat">Message from the board</div><div class="a1 post"><p>' . nl2br(e(setting('offline_message'))) . '</p></div></div>', ['side' => false]); return;
     }
-    if ($method === 'POST') { match ($path) { '/comment' => add_comment(), '/comment/preview' => preview_comment(), '/vote' => add_vote(), default => fail(404, 'That page does not exist.') }; return; }
+    if ($method === 'POST' && $path !== '/follow') { match ($path) { '/comment' => add_comment(), '/comment/preview' => preview_comment(), '/vote' => add_vote(), default => fail(404, 'That page does not exist.') }; return; }
+    if ($path === '/follow') { follow_page($method); return; }
     if (preg_match('~^/widget/(\d+)$~', $path, $m)) { widget_frame((int)$m[1]); return; }
     if (preg_match('~^/post/([a-z0-9-]+)$~', $path, $m)) { track(); show_post($m[1]); return; }
     if (preg_match('~^/category/([a-z0-9-]+)$~', $path, $m)) { track(); show_list(['cat' => $m[1]]); return; }
@@ -133,7 +134,7 @@ function reply_form(array $p): string {
         . ($u ? '<p class="s">Replying as <b>' . e($u['display_name']) . '</b></p>' : '<div class="two"><p><label for="nick">Name</label><input id="nick" name="author" maxlength="40" autocomplete="name" required value="' . e($d['author'] ?? $g['author'] ?? '') . '"></p><p><label for="mail">Email (never shown' . (on('require_email') ? '' : ', optional') . ')</label><input id="mail" name="email" type="email" maxlength="190" autocomplete="email"' . (on('require_email') ? ' required' : '') . ' value="' . e($d['email'] ?? $g['email'] ?? '') . '"></p></div><p class="hp" aria-hidden="true"><label>Leave this empty <input name="website" tabindex="-1" autocomplete="off"></label></p>')
         . '<div id="bar" role="group" aria-label="Formatting"><button type="button" data-t="b" aria-label="Bold"><b>B</b></button><button type="button" data-t="i" aria-label="Italic"><i>I</i></button><button type="button" data-t="u" aria-label="Underline"><u>U</u></button><button type="button" data-t="quote">Quote</button><button type="button" data-t="url">Link</button><button type="button" data-t="code">Code</button><select id="clang" aria-label="Code language">' . $opts . '</select>' . $tags . '</div>'
         . '<label for="msg">Message</label><textarea id="msg" name="body" required maxlength="' . num('max_length', 100, 60000) . '">' . e($d['body'] ?? '') . '</textarea><div id="pv" class="a1 post" role="region" aria-label="Preview" hidden></div>'
-        . ($u ? '' : captcha_field()) . '<div class="frow"><button class="btn">Post reply</button><button type="button" class="btn alt" id="pvb" aria-expanded="false" aria-controls="pv" data-hl="' . e(asset('hljs/highlight.min.js')) . '" hidden>Preview</button></div></form>';
+        . (!$u && follow_on() ? '<p><label class="yn"><input type="checkbox" name="follow" value="1"' . (!empty($d['follow']) ? ' checked' : '') . '> Email me when someone replies</label></p>' : '') . ($u ? '' : captcha_field()) . '<div class="frow"><button class="btn">Post reply</button><button type="button" class="btn alt" id="pvb" aria-expanded="false" aria-controls="pv" data-hl="' . e(asset('hljs/highlight.min.js')) . '" hidden>Preview</button></div></form>';
 }
 function list_box(array $f, string $title): string {
     global $path;
@@ -170,7 +171,7 @@ function add_comment(): never {
     if (!comment_state($p)['open']) fail(403, 'Comments are closed on this post.');
     $u = user(); $body = post('body');
     $author = $u ? $u['display_name'] : preg_replace('/[\s\p{C}]+/u', ' ', post('author')); $email = $u ? $u['email'] : post('email');
-    $bad = function (string $m) use ($p, $author, $email, $body): never { $_SESSION['draft'][$p['id']] = ['error' => $m, 'author' => cut((string)$author, 40), 'email' => cut($email, 190), 'body' => cut($body, 60000)]; redirect(post_url($p) . '#reply'); };
+    $bad = function (string $m) use ($p, $author, $email, $body): never { $_SESSION['draft'][$p['id']] = ['error' => $m, 'author' => cut((string)$author, 40), 'email' => cut($email, 190), 'body' => cut($body, 60000), 'follow' => post('follow') === '1']; redirect(post_url($p) . '#reply'); };
     $status = 'approved';
     if (!$u) {
         if (post('website') !== '') { flash('Thanks. Your comment is waiting for approval.'); redirect(post_url($p) . '#comments'); } // bots get a polite nothing
@@ -190,8 +191,8 @@ function add_comment(): never {
     if (mb_strlen($body) > num('max_length', 100, 60000)) $bad('Keep it under ' . num('max_length', 100, 60000) . ' characters.');
     if (val('SELECT 1 FROM comments WHERE post_id=? AND author=? AND body=?', [$p['id'], $author, $body])) $bad('You already posted that.');
     $id = insert('comments', ['post_id' => $p['id'], 'user_id' => $u['id'] ?? null, 'author' => $author, 'email' => $email, 'body' => $body, 'status' => $status, 'ip' => ip(), 'created_at' => now()]);
-    if (!$u && $status !== 'spam' && on('notify') && filter_var(setting('admin_email'), FILTER_VALIDATE_EMAIL))
-        @mail(setting('admin_email'), mb_encode_mimeheader('[' . setting('site_name') . '] New comment on ' . $p['title'], 'UTF-8'), "$author wrote" . ($status === 'pending' ? ' (waiting for approval)' : '') . ":\n\n$body\n\n" . full_url("/admin/comments/$id"), "Content-Type: text/plain; charset=utf-8");
+    if (!$u && $status !== 'spam' && post('follow') === '1' && $email !== '' && follow_on()) follow_ask((int)$p['id'], $email);
+    mail_new_comment(['id' => $id, 'user_id' => $u['id'] ?? null, 'author' => $author, 'body' => $body, 'status' => $status], $p); comments_approved([$id]);
     if ($status === 'approved') { flash('Your comment was posted.'); redirect(post_url($p) . "#c$id"); }
     flash('Thanks. Your comment is waiting for approval.'); redirect(post_url($p) . '#comments');
 }

@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 /* Database changes since 1.0. boot.php runs the missing ones by itself after an update; each step can safely run twice. */
-const DB_VERSION = 4;
+const DB_VERSION = 5;
 function has_column(string $t, string $c): bool { return (bool)val('SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name=? AND column_name=?', [$t, $c]); }
 function migrate(): void {
     if (!val("SELECT GET_LOCK('imns_migrate', 30)")) throw new RuntimeException('Another upgrade is running.');
@@ -43,6 +43,18 @@ function migrate(): void {
         db()->exec("CREATE TABLE IF NOT EXISTS logins (
             token CHAR(64) NOT NULL PRIMARY KEY, user_id INT UNSIGNED NOT NULL, print CHAR(20) NOT NULL, seen_at DATETIME NOT NULL,
             KEY seen (seen_at), FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+    }
+    if ($from < 5) { // 1.7: email queue and following a post
+        $end = 'ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci';
+        db()->exec("CREATE TABLE IF NOT EXISTS mails (
+            id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY, kind VARCHAR(20) NOT NULL, recipient VARCHAR(190) NOT NULL, subject VARCHAR(250) NOT NULL, body MEDIUMTEXT NOT NULL, stop_url VARCHAR(500) NOT NULL DEFAULT '',
+            status ENUM('queued','sent','failed') NOT NULL DEFAULT 'queued', tries TINYINT UNSIGNED NOT NULL DEFAULT 0, error VARCHAR(500) NOT NULL DEFAULT '', next_at DATETIME NOT NULL, created_at DATETIME NOT NULL, sent_at DATETIME NULL,
+            KEY due (status, next_at), KEY kind (kind, created_at)) $end");
+        db()->exec("CREATE TABLE IF NOT EXISTS follows (
+            id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY, post_id INT UNSIGNED NOT NULL, email VARCHAR(190) NOT NULL, confirmed TINYINT(1) NOT NULL DEFAULT 0, asked TINYINT(1) NOT NULL DEFAULT 0, created_at DATETIME NOT NULL,
+            UNIQUE KEY one (post_id, email), KEY email (email), FOREIGN KEY (post_id) REFERENCES posts(id) ON DELETE CASCADE) $end");
+        // Comments that are already up count as announced, so nobody is emailed about old ones.
+        if (!has_column('comments', 'announced')) { db()->exec('ALTER TABLE comments ADD announced TINYINT(1) NOT NULL DEFAULT 0'); q("UPDATE comments SET announced=1 WHERE status='approved'"); }
     }
     save_setting('db_version', (string)DB_VERSION);
     q("SELECT RELEASE_LOCK('imns_migrate')")->fetchAll();
