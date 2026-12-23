@@ -1,0 +1,33 @@
+# Checks only. Nothing here may touch a server.
+name: Checks
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  syntax:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: PHP
+        run: find site -name '*.php' -print0 | xargs -0 -n1 php -l
+      - name: Shell scripts
+        run: shellcheck -S warning setup.sh backup.sh .github/check-install.sh
+  install:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up in Docker, as a new user would
+        run: printf '3\n' | sudo script -qec ./setup.sh /dev/null
+      - name: Install the blog and open its pages
+        run: sudo .github/check-install.sh
+      - name: Show logs
+        if: failure()
+        run: sudo docker compose logs --tail 80
