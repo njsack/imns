@@ -27,7 +27,7 @@ function header_art(): string { return <<<'S'
 </svg>
 S; }
 
-/** $o: h1, crumb [[label,url]], desc, canonical, side (bool), menu (admin sidebar html), robots */
+/** $o: h1, crumb [[label,url]], desc, canonical, side (bool), menu and tabs (control panel html), robots */
 function page(string $title, string $main, array $o = []): void {
     $admin = isset($o['menu']); $u = user(); $site = setting('site_name'); $style = setting('header_style');
     $theme = setting('theme'); $q = get('q');
@@ -38,7 +38,7 @@ function page(string $title, string $main, array $o = []): void {
     $flash = $_SESSION['flash'] ?? []; unset($_SESSION['flash']);
     $desc = $o['desc'] ?? (setting('description') ?: setting('tagline'));
     ?><!DOCTYPE html>
-<html lang="en"<?= $theme !== 'auto' ? ' data-theme="' . e($theme) . '"' : '' ?> data-scheme="<?= e(setting('scheme')) ?>">
+<html lang="en"<?= $theme !== 'auto' ? ' data-theme="' . e($theme) . '"' : '' ?><?= $admin ? ' class="panel"' : '' ?> data-scheme="<?= e(setting('scheme')) ?>">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title><?= e($title === $site ? $site . ' - ' . setting('tagline') : "$title - $site") ?></title>
@@ -59,14 +59,15 @@ function page(string $title, string $main, array $o = []): void {
 <?= $style === 'art' ? header_art() : '' ?>
 <a href="<?= e(url('/')) ?>"><?= e($site) ?></a><p><?= e(setting('tagline')) ?></p>
 </header>
-<nav class="menu" aria-label="Main"><?php
-    foreach (nav_items() as [$l, $h, $new]) echo '<a href="' . e($h[0] === '#' ? ($admin || ($o['side'] ?? true) === false ? url('/') . $h : $h) : safe_link($h)) . '"' . ($new ? ' target="_blank" rel="noopener"' : '') . '>' . e($l) . '</a>';
+<nav class="menu" aria-label="<?= $admin ? 'Control panel' : 'Main' ?>"><?php
+    if ($admin) echo $o['tabs'];
+    else foreach (nav_items() as [$l, $h, $new]) echo '<a href="' . e($h[0] === '#' ? (($o['side'] ?? true) === false ? url('/') . $h : $h) : safe_link($h)) . '"' . ($new ? ' target="_blank" rel="noopener"' : '') . '>' . e($l) . '</a>';
     ?></nav>
 <?php if ($flash): foreach ($flash as [$k, $m]): ?><div class="box msg <?= e($k) ?>" role="status"><div class="a1"><?= e($m) ?></div></div>
 <?php endforeach; endif ?>
 <div class="box" id="crumb">
  <div class="a1"><small><a href="<?= e(url('/')) ?>"><?= e($site) ?></a><?php foreach ($o['crumb'] ?? [] as [$l, $h]) echo ' &gt; <a href="' . e($h) . '">' . e($l) . '</a>'; ?></small><h1><?= e($o['h1'] ?? $title) ?></h1></div>
-<?php if ($admin): ?> <div class="a2 s welcome">Welcome, <b><?= e($u['display_name']) ?></b>.<form method="post" action="<?= e(url('/admin/logout')) ?>"><?= csrf_field() ?><a href="<?= e(url('/')) ?>">View site</a> <a class="tomenu" href="#cpmenu">Panel menu</a> <button class="linkish">Log out</button></form></div>
+<?php if ($admin): ?> <div class="a2 s welcome">Welcome, <b><?= e($u['display_name']) ?></b>.<form method="post" action="<?= e(url('/admin/logout')) ?>"><?= csrf_field() ?><a href="<?= e(url('/')) ?>">View site</a> <button class="linkish">Log out</button></form></div>
 <?php else: ?> <form class="a2 s" id="find" action="<?= e(url('/posts')) ?>"><label for="q"><b>Search posts</b></label><div class="frow"><input id="q" name="q" type="search" value="<?= e($q) ?>" placeholder="bash, systemd..."><button class="btn">Go</button></div></form>
 <?php endif ?>
 </div>

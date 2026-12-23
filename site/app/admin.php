@@ -35,9 +35,12 @@ function cp(string $title, string $main, array $o = []): void {
         'You' => ['profile' => 'Profile and avatar', 'security' => 'Two-factor login', 'settings/login' => 'Login options']];
     $here = trim(substr($GLOBALS['path'], 6), '/'); if ($here === 'settings') $here = 'settings/general';
     $best = $here; if (!in_array($here, array_merge(...array_map('array_keys', array_values($menu))), true)) $best = explode('/', $here)[0];
-    $m = '';
-    foreach ($menu as $g => $l) { $i = ''; foreach ($l as $k => $t) $i .= '<a class="a1' . ((string)$k === $best ? ' on' : '') . '" href="' . e(url('/admin' . ($k ? "/$k" : ''))) . '">' . folder((string)$k === $best ? 'hot' : '') . e($t) . '</a>'; $m .= box($g, "<div class=\"rows catl\">$i</div>"); }
-    page($title, $main, $o + ['menu' => $m, 'crumb' => [['Control panel', url('/admin')]], 'js' => ['admin.js']]);
+    // The groups are tabs across the top; beside the page is only the list for the current one.
+    $group = 'Content'; foreach ($menu as $g => $l) foreach ($l as $k => $t) if ((string)$k === $best) $group = $g;
+    $tabs = ''; foreach ($menu as $g => $l) { $k = (string)array_key_first($l); $tabs .= '<a href="' . e(url('/admin' . ($k !== '' ? "/$k" : ''))) . '"' . ($g === $group ? ' aria-current="true"' : '') . '>' . e($g . ($g === 'Community' && $pend ? " ($pend)" : '')) . '</a>'; }
+    $tabs .= '<a class="write" href="' . e(url('/admin/posts/new')) . '">Write<span> a post</span></a>';
+    $i = ''; foreach ($menu[$group] as $k => $t) $i .= '<a class="a1' . ((string)$k === $best ? ' on' : '') . '"' . ((string)$k === $best ? ' aria-current="page"' : '') . ' href="' . e(url('/admin' . ($k ? "/$k" : ''))) . '">' . folder((string)$k === $best ? 'hot' : '') . e($t) . '</a>';
+    page($title, $main, $o + ['menu' => box($group, "<div class=\"rows catl\">$i</div>"), 'tabs' => $tabs, 'crumb' => [['Control panel', url('/admin')]], 'js' => ['admin.js']]);
 }
 
 /* ---- Form helpers ---- */

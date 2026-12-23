@@ -30,7 +30,7 @@ function home(): void {
     $GLOBALS['curCat'] = '';
     $posts = post_rows(live('p'), [], 'ORDER BY p.sticky DESC, p.published_at DESC LIMIT ' . num('home_full', 0, 20));
     $h = '';
-    foreach ($posts as $p) $h .= post_box($p, true) . (on('home_stats') ? comment_stats($p) : '');
+    foreach ($posts as $p) $h .= post_box($p, true) . (on('home_stats') ? comment_stats($p, true) : '');
     if (!$posts && num('home_full')) $h = '<div class="box"><div class="cat">Nothing here yet</div><div class="a1 post"><p>The first post is on its way.</p></div></div>';
     page(setting('site_name'), $h . list_box([], 'All posts'), ['h1' => 'Latest entries', 'canonical' => '/']);
 }
@@ -43,7 +43,7 @@ function show_post(string $slug): void {
     $older = row('SELECT title, slug FROM posts p WHERE ' . live('p') . ' AND p.published_at<? ORDER BY p.published_at DESC LIMIT 1', [$p['published_at']]);
     $newer = row('SELECT title, slug FROM posts p WHERE ' . live('p') . ' AND p.published_at>? ORDER BY p.published_at LIMIT 1', [$p['published_at']]);
     $h = $isLive ? '' : '<div class="box msg warn"><div class="a1">Only you can see this: it is ' . ($p['status'] === 'draft' ? 'a draft.' : 'scheduled for ' . e(when($p['published_at'])) . '.') . '</div></div>';
-    $h .= post_box($p, false);
+    $h .= post_box($p, false) . (on('post_stats') ? comment_stats($p, false) : '');
     if ($older || $newer) $h .= '<div class="box pn"><div class="a1">' . ($older ? '<small>Older</small><br><a href="' . e(post_url($older)) . '">' . e($older['title']) . '</a>' : '') . '</div><div class="a1">' . ($newer ? '<small>Newer</small><br><a href="' . e(post_url($newer)) . '">' . e($newer['title']) . '</a>' : '') . '</div></div>';
     page($p['title'], $h . comments_box($p), ['crumb' => $p['cat'] ? [[$p['cat'], url('/category/' . $p['cat_slug'])]] : [], 'desc' => excerpt_of($p), 'canonical' => '/post/' . $p['slug'], 'noindex' => !$isLive]);
 }
@@ -106,12 +106,12 @@ function comments_box(array $p): string {
     if (!$cs) $h = '<div class="a1">No comments yet.' . ($st['open'] ? ' Be the first to reply.' : '') . '</div>';
     return '<section class="box" id="comments"><div class="cat"><h2>Comments' . ($cs ? ' (' . count($cs) . ')' : '') . '</h2></div><div class="rows cm">' . $h . '</div>' . ($st['open'] ? reply_form($p) : '<div class="a2 s">' . e($st['why']) . '</div>') . '</section>';
 }
-/** Front page: who has replied and what was said last. The comments themselves are on the post's own page. */
-function comment_stats(array $p): string {
+/** How much was said, and what was said last. On the post's own page the comments follow, so it needs no buttons there. */
+function comment_stats(array $p, bool $home): string {
     $st = comment_state($p); if (!$st['show'] || !(on('stats_numbers') || on('stats_latest') || on('stats_active'))) return '';
     $cs = rows("SELECT id, author, email, user_id, body, created_at FROM comments WHERE post_id=? AND status='approved' ORDER BY id", [$p['id']]);
     $reply = $st['open'] ? '<a class="btn" href="' . e(post_url($p)) . '#reply">Reply</a>' : '';
-    if (!$cs) return $st['open'] ? box('Comment stats', '<div class="a1 cstart"><span>No comments yet. Be the first to reply.</span>' . $reply . '</div>') : '';
+    if (!$cs) return $home && $st['open'] ? box('Comment stats', '<div class="a1 cstart"><span>No comments yet. Be the first to reply.</span>' . $reply . '</div>') : '';
     $by = $face = []; foreach ($cs as $c) { $by[$c['author']] = ($by[$c['author']] ?? 0) + 1; $face[$c['author']] = $c; }
     arsort($by); $n = count($cs); $max = max($by); $last = end($cs);
     $words = (int)preg_match_all('/\S+/u', implode(' ', array_column($cs, 'body'))); $week = count(array_filter($cs, fn($c) => $c['created_at'] > now(-7 * 86400)));
@@ -121,7 +121,7 @@ function comment_stats(array $p): string {
     $said = trim(preg_replace(['~\[quote\b.*?\[/quote\]~is', '~\[code\b.*?\[/code\]~is', '~\[/?[a-z]+(?:=[^\]]*)?\]~i', '/\s+/u'], ['', '(code)', '', ' '], $last['body']));
     $pair = (on('stats_active') ? '<div class="a2"><h3>Most active</h3><ul class="ctop">' . $top . '</ul></div>' : '') . (!on('stats_latest') ? '' : '<div class="a2"><h3>Latest reply</h3><p><b>' . e($last['author']) . '</b> <span class="dim">' . e(when($last['created_at'])) . '</span></p>' . ($said !== '' ? '<p class="csaid">' . e(mb_strlen($said) > 140 ? rtrim(cut($said, 140)) . '...' : $said) . '</p>' : '') . '<a href="' . e(post_url($p)) . '#c' . $last['id'] . '">Read this reply</a></div>');
     if ($pair !== '') $h .= "<div class=\"cpair\">$pair</div>";
-    return box('Comment stats', $h . '<div class="a1 act"><a class="btn" href="' . e(post_url($p)) . '#comments">Read the comments</a>' . $reply . '</div>');
+    return box('Comment stats', $h . ($home ? '<div class="a1 act"><a class="btn" href="' . e(post_url($p)) . '#comments">Read the comments</a>' . $reply . '</div>' : ''));
 }
 function reply_form(array $p): string {
     $u = user(); $d = $_SESSION['draft'][$p['id']] ?? []; unset($_SESSION['draft'][$p['id']]); $g = $_SESSION['guest'] ?? [];
