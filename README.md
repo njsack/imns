@@ -1,6 +1,61 @@
 # IMNS
 
-A small blog with a classic bulletin board look. Plain PHP and MySQL, no Composer, no build step.
+**A self-hosted blog that looks like an early-2000s bulletin board.**<br>
+Post headers, folder icons and "Most users ever online" on the outside. Two-factor login, scheduled posts and automatic HTTPS on the inside.
+
+[![Checks](https://github.com/njsack/imns/actions/workflows/checks.yml/badge.svg?branch=main)](https://github.com/njsack/imns/actions/workflows/checks.yml)
+[![imns.dev](https://img.shields.io/website?url=https%3A%2F%2Fimns.dev&label=imns.dev&up_message=online&down_message=offline)](https://imns.dev)
+![PHP 8.3](https://img.shields.io/badge/PHP-8.3-777BB4?logo=php&logoColor=white)
+![MariaDB 11.4](https://img.shields.io/badge/MariaDB-11.4-003545?logo=mariadb&logoColor=white)
+[![Docker ready](https://img.shields.io/badge/Docker-ready-2496ED?logo=docker&logoColor=white)](docs/docker.md)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/home-dark.webp">
+  <img src="docs/images/home-light.webp" alt="The front page of an IMNS blog: a post laid out like a forum thread, with highlighted code and a sidebar">
+</picture>
+
+See it live at [imns.dev](https://imns.dev), or [try it on your own machine](#quick-start).
+
+## Features
+
+**The look**
+- Ten color schemes, each in light and dark: Classic blue, Graphite, Phosphor green, Burgundy, GitHub, Nord, Solarized, Gruvbox, Catppuccin and Everforest
+- Eight animated headers, or your own banner
+- A "What's going on?" box that names guests ("Sleepy Daemon") and lists visiting crawlers
+- A notice bar, and snow, because it was that kind of web
+- Works on phones, and stands still for readers who ask for less movement
+
+**Writing**
+- Visual editor with highlighted code blocks, notes, warnings, spoilers and your own BB codes
+- Drafts, scheduled posts, pages, categories and tags
+- Earlier versions of every post, and redirects when an address changes
+- Polls, search, a calendar, an RSS feed and a sitemap
+
+**Readers**
+- Comments with quotes, BB codes and a preview. No account needed
+- Approval, blocked words, limits and a choice of captchas, including ones that call no outside service
+- Email when someone replies, only after the reader confirms
+
+**Running it**
+- Guided setup in Docker, with automatic HTTPS and nightly backups
+- Two-factor login with recovery codes, or your own login proxy such as Authelia
+- Location and other hidden details are removed from uploaded photos
+- Email through a provider, with settings filled in for the common ones, or sent by IMNS itself
+- Sidebar widgets, including your GitHub projects with stars and latest release
+- No Composer, no npm, no build step
+
+### Color schemes
+
+![The front page in all ten color schemes, five light and five dark](docs/images/schemes.webp)
+
+### Headers
+
+![Four of the animated headers: a penguin at work, Git branches, a system monitor and falling commands](docs/images/headers.webp)
+
+### Control panel
+
+![The layout and style page in the control panel](docs/images/control-panel.webp)
 
 ## Quick start
 
@@ -16,7 +71,7 @@ To work on the code, start with [CLAUDE.md](CLAUDE.md).
 
 ## Install without Docker
 
-**Needs:** PHP 8.1+ with pdo_mysql, mbstring, dom, fileinfo, openssl and gd (intl helps with accented titles). MySQL 8 or MariaDB 10.4+. nginx or Apache.
+**Needs:** PHP 8.2 or newer (tested with 8.3) with pdo_mysql, mbstring, dom, fileinfo, openssl and gd (intl helps with accented titles). MySQL 8 or MariaDB 10.4+. nginx or Apache.
 
 On Debian or Ubuntu, in the folder you downloaded:
 

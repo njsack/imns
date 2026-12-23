@@ -21,7 +21,7 @@ cd site && PHP_CLI_SERVER_WORKERS=4 php -S localhost:8080 -t public public/index
 
 Open http://localhost:8080 and create an account. `'debug' => true` shows errors in the browser. `'github_api' => 'http://127.0.0.1:...'` points the GitHub widget at a stand-in. Needs pdo_mysql, mbstring, dom, fileinfo, openssl, gd and intl.
 
-There are no automated tests yet. Until there are, run `php -l` on changed files and try the change in a browser, logged in and logged out, at desktop width and at 375 px.
+GitHub runs `.github/workflows/checks.yml` on every push: syntax, then `setup.sh` in Docker and `.github/check-install.sh`, which installs a blog and opens its pages. It does not test features yet. Until something does, run `php -l` on changed files and try the change in a browser, logged in and logged out, at desktop width and at 375 px.
 
 ## Rules
 
@@ -42,6 +42,7 @@ There are no automated tests yet. Until there are, run `php -l` on changed files
 - Patterns that run on readers' text go through `swap()`, because `preg_*` returns null on input it gives up on.
 - New option: add a line to `settings.php`. It gets a field, a default and storage.
 - Database change: raise `DB_VERSION` and add a step to `migrate.php` that is safe to run twice. `schema.sql` stays as of 1.0.
+- The screenshots in `docs/images` come from a new install with the sample posts. Take new ones when the look changes.
 - Raise `IMNS_VERSION` in `lib.php` for each release and tag it `vX.Y.Z`.
 
 ## Style
