@@ -14,7 +14,7 @@ function public_route(string $path, string $method): void {
         if (str_ends_with($path, '.xml')) { header('Content-Type: text/plain; charset=utf-8'); echo setting('offline_message'); return; }
         page('Offline', '<div class="box"><div class="cat">Message from the board</div><div class="a1 post"><p>' . nl2br(e(setting('offline_message'))) . '</p></div></div>', ['side' => false]); return;
     }
-    if ($method === 'POST') { match ($path) { '/comment' => add_comment(), '/vote' => add_vote(), default => fail(404, 'That page does not exist.') }; return; }
+    if ($method === 'POST') { match ($path) { '/comment' => add_comment(), '/comment/preview' => preview_comment(), '/vote' => add_vote(), default => fail(404, 'That page does not exist.') }; return; }
     if (preg_match('~^/widget/(\d+)$~', $path, $m)) { widget_frame((int)$m[1]); return; }
     if (preg_match('~^/post/([a-z0-9-]+)$~', $path, $m)) { track(); show_post($m[1]); return; }
     if (preg_match('~^/category/([a-z0-9-]+)$~', $path, $m)) { track(); show_list(['cat' => $m[1]]); return; }
@@ -30,7 +30,7 @@ function home(): void {
     $GLOBALS['curCat'] = '';
     $posts = post_rows(live('p'), [], 'ORDER BY p.sticky DESC, p.published_at DESC LIMIT ' . num('home_full', 0, 20));
     $h = '';
-    foreach ($posts as $i => $p) { $h .= post_box($p, true); if ($i === 0 && on('home_comments')) $h .= comments_box($p); }
+    foreach ($posts as $p) $h .= post_box($p, true) . (on('home_stats') ? comment_stats($p) : '');
     if (!$posts && num('home_full')) $h = '<div class="box"><div class="cat">Nothing here yet</div><div class="a1 post"><p>The first post is on its way.</p></div></div>';
     page(setting('site_name'), $h . list_box([], 'All posts'), ['h1' => 'Latest entries', 'canonical' => '/']);
 }
@@ -106,6 +106,22 @@ function comments_box(array $p): string {
     if (!$cs) $h = '<div class="a1">No comments yet.' . ($st['open'] ? ' Be the first to reply.' : '') . '</div>';
     return '<section class="box" id="comments"><div class="cat"><h2>Comments' . ($cs ? ' (' . count($cs) . ')' : '') . '</h2></div><div class="rows cm">' . $h . '</div>' . ($st['open'] ? reply_form($p) : '<div class="a2 s">' . e($st['why']) . '</div>') . '</section>';
 }
+/** Front page: who has replied and what was said last. The comments themselves are on the post's own page. */
+function comment_stats(array $p): string {
+    $st = comment_state($p); if (!$st['show']) return '';
+    $cs = rows("SELECT id, author, email, user_id, body, created_at FROM comments WHERE post_id=? AND status='approved' ORDER BY id", [$p['id']]);
+    $reply = $st['open'] ? '<a class="btn" href="' . e(post_url($p)) . '#reply">Reply</a>' : '';
+    if (!$cs) return $st['open'] ? box('Comment stats', '<div class="a1 cstart"><span>No comments yet. Be the first to reply.</span>' . $reply . '</div>') : '';
+    $by = $face = []; foreach ($cs as $c) { $by[$c['author']] = ($by[$c['author']] ?? 0) + 1; $face[$c['author']] = $c; }
+    arsort($by); $n = count($cs); $max = max($by); $last = end($cs);
+    $words = (int)preg_match_all('/\S+/u', implode(' ', array_column($cs, 'body'))); $week = count(array_filter($cs, fn($c) => $c['created_at'] > now(-7 * 86400)));
+    $tile = fn($v, $l) => '<div class="a1"><b>' . $v . '</b>' . $l . '</div>';
+    $h = '<div class="ctiles">' . $tile(number_format($n), $n === 1 ? 'comment' : 'comments') . $tile(number_format(count($by)), count($by) === 1 ? 'person' : 'people') . $tile(number_format($week), 'this week') . $tile(number_format($words), $words === 1 ? 'word' : 'words') . '</div>';
+    $top = ''; foreach (array_slice($by, 0, 4, true) as $a => $k) $top .= '<li>' . avatar_comment($face[$a]) . '<div><b>' . e($a) . '</b><i style="width:' . round($k / $max * 100) . '%"></i></div><span>' . $k . '</span></li>';
+    $said = trim(preg_replace(['~\[quote\b.*?\[/quote\]~is', '~\[code\b.*?\[/code\]~is', '~\[/?[a-z]+(?:=[^\]]*)?\]~i', '/\s+/u'], ['', '(code)', '', ' '], $last['body']));
+    $h .= '<div class="cpair"><div class="a2"><h3>Most active</h3><ul class="ctop">' . $top . '</ul></div><div class="a2"><h3>Latest reply</h3><p><b>' . e($last['author']) . '</b> <span class="dim">' . e(when($last['created_at'])) . '</span></p>' . ($said !== '' ? '<p class="csaid">' . e(mb_strlen($said) > 140 ? rtrim(cut($said, 140)) . '...' : $said) . '</p>' : '') . '<a href="' . e(post_url($p)) . '#c' . $last['id'] . '">Read this reply</a></div></div>';
+    return box('Comment stats', $h . '<div class="a1 act"><a class="btn" href="' . e(post_url($p)) . '#comments">Read the comments</a>' . $reply . '</div>');
+}
 function reply_form(array $p): string {
     $u = user(); $d = $_SESSION['draft'][$p['id']] ?? []; unset($_SESSION['draft'][$p['id']]); $g = $_SESSION['guest'] ?? [];
     $_SESSION['form_at'] = time();
@@ -115,8 +131,8 @@ function reply_form(array $p): string {
         . (!empty($d['error']) ? '<p class="err" role="alert">' . e($d['error']) . '</p>' : '')
         . ($u ? '<p class="s">Replying as <b>' . e($u['display_name']) . '</b></p>' : '<div class="two"><p><label for="nick">Name</label><input id="nick" name="author" maxlength="40" autocomplete="name" required value="' . e($d['author'] ?? $g['author'] ?? '') . '"></p><p><label for="mail">Email (never shown' . (on('require_email') ? '' : ', optional') . ')</label><input id="mail" name="email" type="email" maxlength="190" autocomplete="email"' . (on('require_email') ? ' required' : '') . ' value="' . e($d['email'] ?? $g['email'] ?? '') . '"></p></div><p class="hp" aria-hidden="true"><label>Leave this empty <input name="website" tabindex="-1" autocomplete="off"></label></p>')
         . '<div id="bar" role="group" aria-label="Formatting"><button type="button" data-t="b" aria-label="Bold"><b>B</b></button><button type="button" data-t="i" aria-label="Italic"><i>I</i></button><button type="button" data-t="u" aria-label="Underline"><u>U</u></button><button type="button" data-t="quote">Quote</button><button type="button" data-t="url">Link</button><button type="button" data-t="code">Code</button><select id="clang" aria-label="Code language">' . $opts . '</select>' . $tags . '</div>'
-        . '<label for="msg">Message</label><textarea id="msg" name="body" required maxlength="' . num('max_length', 100, 60000) . '">' . e($d['body'] ?? '') . '</textarea>'
-        . ($u ? '' : captcha_field()) . '<button class="btn">Post reply</button></form>';
+        . '<label for="msg">Message</label><textarea id="msg" name="body" required maxlength="' . num('max_length', 100, 60000) . '">' . e($d['body'] ?? '') . '</textarea><div id="pv" class="a1 post" role="region" aria-label="Preview" hidden></div>'
+        . ($u ? '' : captcha_field()) . '<div class="frow"><button class="btn">Post reply</button><button type="button" class="btn alt" id="pvb" aria-expanded="false" aria-controls="pv" data-hl="' . e(asset('hljs/highlight.min.js')) . '" hidden>Preview</button></div></form>';
 }
 function list_box(array $f, string $title): string {
     global $path;
@@ -141,6 +157,13 @@ function list_box(array $f, string $title): string {
 }
 
 /* ---- Actions ---- */
+/** Shows a comment as it will look. Nothing is stored. */
+function preview_comment(): never {
+    $p = row('SELECT * FROM posts WHERE id=?', [(int)post('post')]) ?? fail(404, 'That post does not exist.');
+    if (!comment_state($p)['open']) fail(403, 'Comments are closed on this post.');
+    if (mb_strlen(post('body')) > num('max_length', 100, 60000)) fail(422, 'Keep it under ' . num('max_length', 100, 60000) . ' characters.');
+    json_out(['html' => render_comment(post('body'))]);
+}
 function add_comment(): never {
     $p = row('SELECT * FROM posts WHERE id=?', [(int)post('post')]) ?? fail(404, 'That post does not exist.');
     if (!comment_state($p)['open']) fail(403, 'Comments are closed on this post.');

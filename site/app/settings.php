@@ -25,7 +25,7 @@ function setting_groups(): array {
         'header_style' => ['select', 'Header', 'art', '', ['art' => 'Built-in terminal and server artwork', 'image' => 'My banner image', 'plain' => 'Plain gradient']],
         'banner_file' => ['banner', 'Banner image', '', 'Fills the header, 128 px tall. About 1180 x 128 works best.'],
         'home_full' => ['number', 'Full entries on the front page', '2', ''],
-        'home_comments' => ['bool', 'Show comments under the newest entry on the front page', '1', ''],
+        'home_stats' => ['bool', 'Show comment stats under front page posts', '1', 'The comments themselves are on each post\'s own page.'],
         'list_size' => ['number', 'Posts per page in the post list', '10', ''],
         'hot_replies' => ['number', 'Replies for an orange "hot" folder', '15', ''],
         'show_online' => ['bool', 'Show the "What\'s going on?" box', '1', ''],
