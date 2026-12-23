@@ -1,23 +1,67 @@
 <?php
 declare(strict_types=1);
-/* All email: the SMTP client, the queue, and every message the blog sends.
+/* All email: sending through a provider or directly, the queue, and every message the blog sends.
    Messages are queued, then sent after the page has gone out, so a slow mail server never keeps a reader waiting. */
 
-function mail_ready(): bool { return setting('smtp_host') !== '' && setting('mail_from') !== ''; }
+function mail_ready(): bool { return setting('mail_from') !== '' && (setting('mail_mode') === 'internal' || (setting('mail_mode') === 'smtp' && setting('smtp_host') !== '')); }
 
-/* ---- SMTP ---- */
+/** Known mail providers: name, server, port, encryption, username when it is the same for everyone, and where to find the rest. */
+function mail_providers(): array {
+    $o = fn(string $n, string $h, string $hint, string $u = '', int $p = 587, string $s = 'starttls') => ['name' => $n, 'host' => $h, 'port' => (string)$p, 'secure' => $s, 'user' => $u, 'hint' => $hint];
+    return ['custom' => $o('Other, or your own server', '', 'Fill in the details your mail provider gives you.'),
+        'sendgrid' => $o('SendGrid', 'smtp.sendgrid.net', 'The username is the word apikey for everyone. The password is an API key that may send mail. For an EU subuser, change the server to smtp.eu.sendgrid.net.', 'apikey'),
+        'mailgun' => $o('Mailgun', 'smtp.mailgun.org', 'Use the SMTP username and password of your sending domain, such as postmaster@mg.example.com. They are not your login or an API key. Pick the EU entry if your domain is in the EU region.'),
+        'mailgun_eu' => $o('Mailgun (EU region)', 'smtp.eu.mailgun.org', 'Use the SMTP username and password of your sending domain, such as postmaster@mg.example.com. They are not your login or an API key.'),
+        'ses' => $o('Amazon SES', 'email-smtp.us-east-1.amazonaws.com', 'Change us-east-1 in the server name to your own region. Create SMTP credentials in the SES console; normal AWS access keys do not work.'),
+        'brevo' => $o('Brevo', 'smtp-relay.brevo.com', 'The username is the login shown under SMTP & API in your Brevo settings. The password is an SMTP key, not an API key.'),
+        'postmark' => $o('Postmark', 'smtp.postmarkapp.com', 'Create an SMTP token: its access key is the username and its secret key the password. SMTP has to be turned on for the server in Postmark.'),
+        'mailjet' => $o('Mailjet', 'in-v3.mailjet.com', 'The username is your API key and the password is your secret key.'),
+        'resend' => $o('Resend', 'smtp.resend.com', 'The username is the word resend for everyone. The password is an API key.', 'resend'),
+        'smtp2go' => $o('SMTP2GO', 'mail.smtp2go.com', 'Use a username and password from Sending > SMTP Users. If port 587 is blocked, try 2525.'),
+        'gmail' => $o('Gmail', 'smtp.gmail.com', 'The username is your full Gmail address. The password is an app password, which needs 2-Step Verification on your Google account.'),
+        'fastmail' => $o('Fastmail', 'smtp.fastmail.com', 'The username is your full Fastmail address. The password is an app password from Privacy & Security.', '', 465, 'tls'),
+        'proton' => $o('Proton Mail', 'smtp.protonmail.ch', 'Needs a paid plan and an address on your own domain. That address is the username, and the password is an SMTP token made for it.')];
+}
+
+/* ---- Sending ---- */
 /** Send one message now. Throws RuntimeException with a reason that can be shown to the owner. */
-function smtp_send(string $to, string $subject, string $body, string $stopUrl = ''): void {
-    $host = setting('smtp_host'); $sec = setting('smtp_secure'); $user = setting('smtp_user'); $from = setting('mail_from');
-    if (!mail_ready()) throw new RuntimeException('Fill in the mail server and the "Send from" address first.');
+function mail_send(string $to, string $subject, string $body, string $stopUrl = ''): void {
+    $from = setting('mail_from');
+    if (!mail_ready()) throw new RuntimeException('Pick how email is sent and fill in the "Send from" address first.');
     foreach ([$to, $from] as $a) if (!filter_var($a, FILTER_VALIDATE_EMAIL)) throw new RuntimeException("$a is not a valid email address.");
+    if (setting('mail_mode') === 'smtp') {
+        smtp_talk(['host' => setting('smtp_host'), 'addr' => setting('smtp_host'), 'port' => num('smtp_port', 1, 65535), 'secure' => setting('smtp_secure'), 'user' => setting('smtp_user')], $to, $from, $subject, $body, $stopUrl); return;
+    }
+    // Internal: straight to the mail server of whoever gets it. Try the next one only while nothing was handed over yet.
+    $last = null;
+    foreach (mail_hosts(substr((string)strrchr($to, '@'), 1)) as [$host, $addr, $port]) foreach (['maybe', 'none'] as $sec) {
+        try { smtp_talk(['host' => $host, 'addr' => $addr, 'port' => $port, 'secure' => $sec, 'user' => ''], $to, $from, $subject, $body, $stopUrl); return; }
+        catch (RuntimeException $x) {
+            $last = $x; if (!preg_match('/^(Could not connect|Encryption|The mail server stopped|The connection)/', $x->getMessage()) || str_contains($x->getMessage(), 'to the message')) throw $x;
+            if (!str_starts_with($x->getMessage(), 'Encryption')) break; // only broken encryption is worth a second try at the same server
+        }
+    }
+    throw $last ?? new RuntimeException('No mail server was found for that address.');
+}
+/** The servers that take mail for a domain, best first: [name, address, port]. Private addresses are left out, because readers choose the domain. */
+function mail_hosts(string $domain): array {
+    if (config('mail_direct')) { [$h, $p] = explode(':', (string)config('mail_direct')); return [[$h, $h, (int)$p]]; } // a stand-in for testing
+    $mx = @dns_get_record("$domain.", DNS_MX); if ($mx === false) throw new RuntimeException("Could not look up the mail server for $domain. Try again later.");
+    usort($mx, fn($a, $b) => $a['pri'] <=> $b['pri']); $names = array_column($mx, 'target') ?: [$domain]; $o = [];
+    if (array_filter($names, fn($n) => trim($n, '.') !== '') === []) throw new RuntimeException("$domain does not accept email.");
+    foreach (array_slice($names, 0, 3) as $n) foreach (array_slice(@gethostbynamel(rtrim($n, '.') . '.') ?: [], 0, 1) as $ip) if (filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4 | FILTER_FLAG_GLOBAL_RANGE)) $o[] = [rtrim($n, '.'), $ip, 25];
+    return $o ?: throw new RuntimeException("No mail server was found for $domain.");
+}
+/** One SMTP conversation. secure: tls, starttls, none, or maybe (encrypt if offered, as mail servers do among themselves; their certificates often do not match). */
+function smtp_talk(array $c, string $to, string $from, string $subject, string $body, string $stopUrl): void {
+    ['host' => $host, 'port' => $port, 'secure' => $sec, 'user' => $user] = $c; $strict = $sec !== 'maybe'; $direct = setting('mail_mode') === 'internal';
     if ($user !== '' && $sec === 'none') throw new RuntimeException('A username needs an encrypted connection, or the password would be sent in the open.');
-    $ctx = stream_context_create(['ssl' => ['verify_peer' => true, 'verify_peer_name' => true, 'peer_name' => $host, 'SNI_enabled' => true]]);
+    $ctx = stream_context_create(['ssl' => ['verify_peer' => $strict, 'verify_peer_name' => $strict, 'peer_name' => $host, 'SNI_enabled' => true]]);
     $why = ''; set_error_handler(function (int $n, string $m) use (&$why): bool { $why = $m; return true; }); // keeps PHP's own reason for a failed connection
     $s = false;
     try {
-        $s = stream_socket_client(($sec === 'tls' ? 'tls' : 'tcp') . "://$host:" . num('smtp_port', 1, 65535), $no, $msg, 8, STREAM_CLIENT_CONNECT, $ctx);
-        if (!$s) throw new RuntimeException("Could not connect to $host on port " . setting('smtp_port') . '. ' . smtp_hint($msg . ' ' . $why, $sec));
+        $s = stream_socket_client(($sec === 'tls' ? 'tls' : 'tcp') . "://{$c['addr']}:$port", $no, $msg, $direct ? 6 : 8, STREAM_CLIENT_CONNECT, $ctx);
+        if (!$s) throw new RuntimeException("Could not connect to $host on port $port. " . ($direct ? 'Many home and cloud connections block outgoing port 25. Ask your provider to open it, or switch to external sending.' : smtp_hint($msg . ' ' . $why, $sec)));
         stream_set_timeout($s, 10);
         $say = function (?string $line, int $want, string $step) use ($s): string {
             if ($line !== null) for ($d = "$line\r\n"; $d !== ''; $d = substr($d, $w)) if (!($w = fwrite($s, $d))) throw new RuntimeException("The connection dropped $step.");
@@ -31,8 +75,9 @@ function smtp_send(string $to, string $subject, string $body, string $stopUrl = 
         };
         $me = preg_match('~^https?://([a-z0-9.-]+)~i', setting('site_url'), $m) ? $m[1] : 'localhost';
         $say(null, 220, 'when connecting'); $can = $say("EHLO $me", 250, 'when connecting');
-        if ($sec === 'starttls') {
-            if (!preg_match('/^250[ -]STARTTLS\b/mi', $can)) throw new RuntimeException('This server does not offer STARTTLS on this port. Try "TLS from the start" with port 465.');
+        $offers = (bool)preg_match('/^250[ -]STARTTLS\b/mi', $can);
+        if ($sec === 'starttls' || ($sec === 'maybe' && $offers)) {
+            if (!$offers) throw new RuntimeException('This server does not offer STARTTLS on this port. Try "TLS from the start" with port 465.');
             $say('STARTTLS', 220, 'when starting encryption');
             if (stream_socket_enable_crypto($s, true, STREAM_CRYPTO_METHOD_TLSv1_2_CLIENT | STREAM_CRYPTO_METHOD_TLSv1_3_CLIENT) !== true) throw new RuntimeException('Encryption could not be started. ' . smtp_hint($why, $sec));
             $can = $say("EHLO $me", 250, 'after starting encryption');
@@ -89,10 +134,10 @@ function mail_run(): void {
             $id = (int)$m['id']; $n = (int)$m['tries'] + 1; $wait = [1 => 300, 2 => 3600, 3 => 21600][$n] ?? 0;
             // Counted before sending: if the server dies halfway, the message waits instead of going out over and over.
             update('mails', $id, ['tries' => $n, 'next_at' => now($wait ?: 86400)]);
-            try { smtp_send($m['recipient'], $m['subject'], $m['body'], $m['stop_url']); update('mails', $id, ['status' => 'sent', 'error' => '', 'body' => '', 'stop_url' => '', 'sent_at' => now()]); }
+            try { mail_send($m['recipient'], $m['subject'], $m['body'], $m['stop_url']); update('mails', $id, ['status' => 'sent', 'error' => '', 'body' => '', 'stop_url' => '', 'sent_at' => now()]); }
             catch (RuntimeException $x) {
                 error_log('IMNS: email not sent: ' . $x->getMessage()); update('mails', $id, ['status' => $wait ? 'queued' : 'failed', 'error' => cut($x->getMessage(), 500)]);
-                if (preg_match('/^(Could not connect|Encryption|The mail server stopped|The connection)/', $x->getMessage())) break; // the server is down, so the rest can wait too
+                if (setting('mail_mode') === 'smtp' && preg_match('/^(Could not connect|Encryption|The mail server stopped|The connection)/', $x->getMessage())) break; // the server is down, so the rest can wait too
             }
         }
         q("DELETE FROM mails WHERE created_at<?", [now(-14 * 86400)]); q('DELETE FROM follows WHERE confirmed=0 AND created_at<?', [now(-30 * 86400)]);
@@ -115,7 +160,7 @@ function mail_security(string $what, string $to = ''): void {
 function mail_last(string $what): void {
     if (!on('notify_security') || !mail_ready() || setting('admin_email') === '') return;
     $s = '[' . setting('site_name') . '] Security notice'; $to = setting('admin_email'); $err = '';
-    try { smtp_send($to, $s, "$what\n\nIf this was not you, log in and check your settings: " . full_url('/admin') . mail_where()); } catch (RuntimeException $x) { $err = cut($x->getMessage(), 500); }
+    try { mail_send($to, $s, "$what\n\nIf this was not you, log in and check your settings: " . full_url('/admin') . mail_where()); } catch (RuntimeException $x) { $err = cut($x->getMessage(), 500); }
     insert('mails', ['kind' => 'security', 'recipient' => $to, 'subject' => cut($s, 250), 'body' => '', 'status' => $err === '' ? 'sent' : 'failed', 'tries' => 1, 'error' => $err, 'next_at' => now(), 'created_at' => now(), 'sent_at' => $err === '' ? now() : null]);
 }
 /** At most one an hour, so someone guessing passwords cannot fill the inbox. */
@@ -171,11 +216,12 @@ function follow_page(string $method): void {
 /* ---- Control panel ---- */
 function mail_test(): void {
     $to = setting('admin_email'); if ($to === '') { flash('Fill in "Send notices to" and save first.', 'warn'); return; }
-    try { smtp_send($to, '[' . setting('site_name') . '] Test message', "This is a test from your blog. Email is working.\n\n" . full_url('/')); flash("The mail server accepted the test. Look for it at $to, and check the spam folder too."); }
+    try { mail_send($to, '[' . setting('site_name') . '] Test message', "This is a test from your blog. Email is working.\n\n" . full_url('/')); flash((setting('mail_mode') === 'internal' ? 'The receiving server' : 'The mail server') . " accepted the test. Look for it at $to, and check the spam folder too."); }
     catch (RuntimeException $x) { flash($x->getMessage(), 'warn'); }
 }
 function mail_panel(): string {
-    $h = '<form class="box" method="post"><div class="cat"><h2>Try it</h2></div>' . csrf_field() . '<input type="hidden" name="do" value="test"><div class="a1">' . (mail_ready() ? '<p class="s dim">Uses the saved settings, so save your changes first.</p><button class="btn">Send a test message</button>' : 'Email is off. Fill in the mail server and "Send from", then save.') . '</div></form>';
+    $h = '<form class="box" method="post"><div class="cat"><h2>Try it</h2></div>' . csrf_field() . '<input type="hidden" name="do" value="test"><div class="a1">' . (mail_ready() ? '<p class="s dim">Uses the saved settings, so save your changes first.</p><button class="btn">Send a test message</button>' : 'Email is off. Pick how it is sent, fill in the rest and save.') . '</div></form>';
+    if (setting('mail_mode') === 'internal') $h .= box('Before internal sending works', '<div class="a1 post"><p>IMNS hands each message straight to the mail server of whoever gets it. Mail servers are picky about strangers, so without these your messages end up in spam or are refused:</p><ul><li><b>Outgoing port 25.</b> Most home and many cloud connections block it. The test above tells you.</li><li><b>An SPF record</b> in the DNS of <b>' . e(substr((string)strrchr(setting('mail_from'), '@'), 1) ?: 'your domain') . '</b>, as a TXT record: <code>v=spf1 ip4:203.0.113.5 ~all</code> with the public address of your server. If there already is one, add the ip4 part to it.</li><li><b>Reverse DNS</b> for that address, pointing at your domain. Whoever runs your connection sets this.</li></ul><p>If one of these is out of reach, use external sending.</p></div>', '', true);
     $kinds = ['comment' => 'Comment notice', 'login' => 'Login notice', 'security' => 'Security notice', 'lockout' => 'Lockout notice', 'confirm' => 'Reader: confirm', 'reply' => 'Reader: new reply'];
     $r = rows('SELECT * FROM mails ORDER BY id DESC LIMIT 15'); if (!$r) return $h;
     $t = ''; foreach ($r as $m) $t .= '<tr><td class="nw">' . e(when($m['created_at'])) . '</td><td>' . e($kinds[$m['kind']] ?? $m['kind']) . '</td><td>' . e($m['recipient']) . '</td><td>' . e(['sent' => 'Sent', 'failed' => 'Gave up', 'queued' => $m['tries'] ? 'Trying again ' . when($m['next_at']) : 'Waiting'][$m['status']]) . ($m['error'] !== '' ? '<br><span class="dim">' . e($m['error']) . '</span>' : '') . '</td></tr>';

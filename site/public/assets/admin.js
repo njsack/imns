@@ -28,4 +28,14 @@ if(wo){
   wo.addEventListener('click',e=>{const b=e.target.closest('[data-up],[data-down]');if(!b)return;const r=b.closest('.wrow');if('up' in b.dataset)r.previousElementSibling?.before(r);else r.nextElementSibling?.after(r);num();b.focus()});
   wo.addEventListener('change',e=>{const r=e.target.closest('.wrow');if('on' in e.target.dataset)r.classList.toggle('gone',!e.target.checked);else{[...wo.children].sort((a,b)=>p(a).value-p(b).value).forEach(x=>wo.append(x));num()}});
 }
+/* Email page: show only what the chosen way of sending needs, and fill in a provider's settings. */
+const mm=document.getElementById('f_mail_mode'),pr=document.getElementById('f_smtp_provider');
+if(mm&&pr){
+  const el=k=>document.getElementById('f_'+k),row=k=>el(k).closest('.f'),keys=['host','port','secure','user'],P=JSON.parse(pr.dataset.presets),hint=document.getElementById('phint'),pass=el('smtp_pass');
+  const was={p:pr.value,ph:pass.placeholder};keys.forEach(k=>was[k]=el('smtp_'+k).value);
+  const show=()=>{['smtp_provider','smtp_pass',...keys.map(k=>'smtp_'+k)].forEach(k=>row(k).hidden=mm.value!='smtp');row('mail_from').hidden=mm.value=='off'};
+  const moved=()=>pass.placeholder=el('smtp_host').value==was.host?was.ph:'Not set';
+  pr.onchange=()=>{const p=P[pr.value],v=pr.value==was.p&&was.host?was:p;hint.textContent=p.hint;if(v.host)keys.forEach(k=>el('smtp_'+k).value=v[k]);moved()};
+  mm.onchange=show;el('smtp_host').oninput=moved;show();
+}
 }

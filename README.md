@@ -76,7 +76,7 @@ The GitHub widget calls api.github.com from the server, at most once an hour, an
 - **Errors** go to the PHP error log. Failed logins are logged there too, as `IMNS: failed login from <ip>`.
 - **External login (Authelia and similar):** Control panel > Login options. The proxy must require a login for `/admin` and everything under it, send the username in the `Remote-User` header, and remove any `Remote-*` header a visitor sends. Locked out? Add `'auth' => 'internal',` to `config.php`.
 - **Behind a proxy or Cloudflare:** set up nginx `real_ip` or Apache `mod_remoteip`. Otherwise every visitor shares one address, and comment and login limits hit everyone at once.
-- **Email** is sent through your mail provider's SMTP server. Set it up under Control panel > Email, which also has every notification option, a test button and a log. The server must be allowed to connect out on port 587 or 465. The SMTP password is encrypted with `app_key`.
+- **Email** can go out in two ways, set under Control panel > Email, which also has every notification option, a test button and a log. External sending uses a mail provider's SMTP server, with settings filled in for the common ones; the server must be allowed to connect out on port 587 or 465. Internal sending needs no provider: IMNS hands messages straight to the receiving mail servers. That needs outgoing port 25, an SPF record and reverse DNS, and messages are not signed with DKIM. The SMTP password is encrypted with `app_key`.
 
 ## Updating
 
@@ -104,7 +104,7 @@ app/twofactor.php   two-factor login
 app/login.php       staying logged in, external login
 app/sessions.php    visitor sessions, kept in the database
 app/images.php      takes hidden details out of uploaded images
-app/mail.php        SMTP, the email queue and every message sent
+app/mail.php        sending, provider settings, the email queue and every message sent
 app/widgets.php     sidebar widgets
 app/migrate.php     database changes after 1.0
 app/schema.sql      tables as of 1.0 (migrate.php adds the rest)

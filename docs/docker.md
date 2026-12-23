@@ -118,5 +118,5 @@ sudo docker compose exec php php /srv/imns/bin/disable-2fa.php yourusername
 - **Every comment shows the same address:** visitors' addresses are being rewritten before Caddy sees them. Caddy is the edge here and Docker keeps real IPv4 addresses, so this should not happen; if it does, check for rootless Docker or a proxy/tunnel in front.
 - **502 from Caddy:** Caddy is not on `proxy-imns`, or PHP is not healthy yet (`sudo docker compose ps`).
 - **404 on styles and images:** Caddy's two IMNS volumes are missing or point to the wrong folder. Check with `docker exec caddy ls /srv/imns/public`.
-- **Comment emails** are not set up. PHP here has no mail program, so leave "Email me about new comments" off.
+- **Email** is off until you set it up under Site options > Email. PHP here has no mail program and does not need one: IMNS talks to mail servers itself. Internal sending only works if your connection allows outgoing port 25.
 - **Failed IMNS logins** are logged by PHP as `IMNS: failed login from <ip>` (`sudo docker compose logs php`).

@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 /* Database changes since 1.0. boot.php runs the missing ones by itself after an update; each step can safely run twice. */
-const DB_VERSION = 7;
+const DB_VERSION = 8;
 function has_column(string $t, string $c): bool { return (bool)val('SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name=? AND column_name=?', [$t, $c]); }
 function migrate(): void {
     if (!val("SELECT GET_LOCK('imns_migrate', 30)")) throw new RuntimeException('Another upgrade is running.');
@@ -61,6 +61,10 @@ function migrate(): void {
         db()->exec('CREATE TABLE IF NOT EXISTS sessions (id CHAR(64) NOT NULL PRIMARY KEY, data MEDIUMTEXT NOT NULL, seen_at DATETIME NOT NULL, KEY seen (seen_at)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci');
         if (!has_column('poll_votes', 'net')) db()->exec("ALTER TABLE poll_votes ADD net CHAR(64) NOT NULL DEFAULT '', ADD KEY net (poll_id, net)");
         if (!has_column('comments', 'browser')) db()->exec("ALTER TABLE comments ADD browser CHAR(64) NOT NULL DEFAULT ''");
+    }
+    if ($from < 8) { // 2.0: internal or external email, and known providers
+        save_setting('mail_mode', setting('smtp_host') !== '' ? 'smtp' : 'off');
+        foreach (mail_providers() as $k => $p) if ($p['host'] !== '' && $p['host'] === setting('smtp_host')) save_setting('smtp_provider', $k);
     }
     save_setting('db_version', (string)DB_VERSION);
     q("SELECT RELEASE_LOCK('imns_migrate')")->fetchAll();

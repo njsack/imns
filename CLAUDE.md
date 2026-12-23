@@ -6,7 +6,7 @@ A personal blog about code and Linux administration that looks like an early-200
 
 - `site/` is the application. `site/public/` is the only web root; `site/public/index.php` receives every request.
 - `site/app/boot.php` sets headers and routes to `public.php` (readers) or `admin.php` (control panel).
-- `site/app/`: `lib.php` helpers, `views.php` page frame and built-in boxes, `content.php` HTML clean-up and BB codes, `widgets.php` sidebar, `history.php` versions and redirects, `login.php` staying logged in and external login, `mail.php` SMTP, the email queue and every message, `headers.php` header artwork (moved by `headers.css`), `images.php` removes hidden details from uploads, `sessions.php` visitor sessions in the database, `twofactor.php`, `captcha.php`, `settings.php` option definitions, `migrate.php` database changes, `install.php` and `seed.php` first run.
+- `site/app/`: `lib.php` helpers, `views.php` page frame and built-in boxes, `content.php` HTML clean-up and BB codes, `widgets.php` sidebar, `history.php` versions and redirects, `login.php` staying logged in and external login, `mail.php` sending (internal or SMTP), provider settings, the email queue and every message, `headers.php` header artwork (moved by `headers.css`), `images.php` removes hidden details from uploads, `sessions.php` visitor sessions in the database, `twofactor.php`, `captcha.php`, `settings.php` option definitions, `migrate.php` database changes, `install.php` and `seed.php` first run.
 - `site/public/assets/`: `style.css` (colors are variables at the top), `admin.css`, `widgets.css`, `headers.css`, `snow.js`, `site.js`, `admin.js`, `editor.js`. `hljs/` and `qrcode.js` are third party: do not edit.
 - `compose.yaml`, `php/`, `setup.sh`, `backup.sh`, `systemd/`, `deploy/` run it in Docker. See `docs/docker.md`.
 
@@ -35,6 +35,7 @@ There are no automated tests yet. Until there are, run `php -l` on changed files
 - The app cannot write to its own code in production. Only `public/uploads` is writable.
 - PHP in production has no `exec`, `proc_open`, `putenv` or mail program, and `open_basedir` is on.
 - Email goes through `mail_queue()`, never `mail()`. Write to readers only after they confirm, and always with a link to stop.
+- Internal email connects to servers chosen by readers' addresses, so `mail_hosts()` drops every address that is not public; keep that check. `'mail_direct' => '127.0.0.1:2526'` in config.php sends to a stand-in for testing.
 - Every uploaded image goes through `check_image()`, which strips location and other hidden details.
 - Patterns that run on readers' text go through `swap()`, because `preg_*` returns null on input it gives up on.
 - New option: add a line to `settings.php`. It gets a field, a default and storage.

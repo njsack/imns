@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 /* Every option on the settings pages. Add one here and it gets a form field, a default and storage.
-   Format: key => [type, label, default, help, extra]. Types: text number bool check select area secret banner zone header */
+   Format: key => [type, label, default, help, extra]. Types: text number bool check select area secret banner zone header provider */
 function setting_groups(): array {
     $show = ['none' => 'None', 'question' => 'Question and answer', 'image' => 'Image with letters', 'turnstile' => 'Cloudflare Turnstile', 'hcaptcha' => 'hCaptcha', 'recaptcha' => 'Google reCAPTCHA v2 (checkbox)'];
     return [
@@ -63,12 +63,14 @@ function setting_groups(): array {
         'noindex' => ['bool', 'Ask search engines not to list this site', '0', 'Useful until you are ready to launch.'],
     ]],
     'email' => ['Email', [
-        'smtp_host' => ['text', 'Mail server (SMTP)', '', 'From your mail provider, such as smtp.example.com. Leave blank to turn all email off.'],
+        'mail_mode' => ['select', 'How email is sent', 'off', 'External is the safer choice: internal needs outgoing port 25, which many connections block, and lands in spam more easily.', ['off' => 'Not at all', 'internal' => 'Internal: IMNS delivers it itself', 'smtp' => 'External: through an SMTP provider']],
+        'smtp_provider' => ['provider', 'Provider', 'custom', 'Picking one fills in the fields below. You can still change them.', array_map(fn($p) => $p['name'], mail_providers())],
+        'smtp_host' => ['text', 'Mail server (SMTP)', '', 'Such as smtp.example.com.'],
         'smtp_secure' => ['select', 'Encryption', 'starttls', '', ['starttls' => 'STARTTLS, usually port 587', 'tls' => 'TLS from the start, usually port 465', 'none' => 'None, only for a mail server on your own network']],
         'smtp_port' => ['number', 'Port', '587', ''],
         'smtp_user' => ['text', 'Username', '', 'Often your full email address. Leave blank if the server needs no login.'],
         'smtp_pass' => ['secret', 'Password', '', 'Stored encrypted and never shown again. Leave blank to keep the current one. Many providers want an app password here.'],
-        'mail_from' => ['text', 'Send from', '', 'An address your mail provider lets you send from.'],
+        'mail_from' => ['text', 'Send from', '', 'With a provider: an address it lets you send from. With internal sending: an address at your own domain.'],
         'admin_email' => ['text', 'Send notices to', '', 'Your own address. Readers never see it.'],
         'notify' => ['select', 'New comments', '0', 'Never sent for your own comments or for spam.', ['0' => 'Do not email me', 'pending' => 'Email me when one is waiting for approval', '1' => 'Email me about every comment']],
         'notify_security' => ['bool', 'Security notices', '1', 'Too many failed logins, and changes to your password, email, two-factor login or login options.'],
