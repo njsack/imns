@@ -4,7 +4,7 @@ const all=(s,f)=>document.querySelectorAll(s).forEach(f),$=i=>document.getElemen
 let shut=[];try{shut=JSON.parse(localStorage.getItem('imns-shut'))||[]}catch{}
 const cp=!!document.querySelector('.cp');
 all('.box>.cat',c=>{
-  const box=c.parentNode;if(box.tagName=='FORM'||box.matches('article,.inpoll')&&cp)return;
+  const box=c.parentNode;if(box.tagName=='FORM'||cp&&(box.matches('article,.inpoll')||box.closest('aside')))return;
   const b=document.createElement('button');b.className='min';b.type='button';const name=c.textContent.trim(),id=box.id;
   const set=o=>{b.textContent=o?'\u2212':'+';b.setAttribute('aria-expanded',o);b.setAttribute('aria-label',(o?'Collapse ':'Expand ')+name);[...box.children].forEach(x=>{if(x!=c)x.hidden=!o})};
   b.onclick=()=>{const o=b.textContent=='+';set(o);if(id&&!id.startsWith('post')){shut=shut.filter(x=>x!=id);if(!o)shut.push(id);try{localStorage.setItem('imns-shut',JSON.stringify(shut))}catch{}}};

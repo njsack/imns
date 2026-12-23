@@ -41,6 +41,7 @@ There are no automated tests yet. Until there are, run `php -l` on changed files
 ## Style
 
 - Interface text is plain and short, in sentence case, and says what to do next.
+- The control panel menu is the `$menu` list in `cp()`: groups are the tabs, and each group lists its pages at the side. Keep groups to about seven pages so they fit on one screen.
 - New screens reuse `box()`, `form()`, `field()` and the classes `.cat`, `.head`, `.a1`, `.a2`, `.btn`.
 - Everything has to work in light, dark and every color scheme. Use the CSS variables.
 
