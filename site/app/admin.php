@@ -49,6 +49,12 @@ function text_in(string $k, ?string $v, string $x = 'maxlength="190"'): string {
 function area_in(string $k, ?string $v, int $rows = 4): string { return '<textarea id="f_' . $k . '" name="' . $k . "\" rows=\"$rows\">" . e($v) . '</textarea>'; }
 function select_in(string $k, ?string $v, array $o): string { $h = ''; foreach ($o as $a => $b) $h .= '<option value="' . e($a) . '"' . ((string)$a === (string)$v ? ' selected' : '') . '>' . e($b) . '</option>'; return '<select id="f_' . $k . '" name="' . $k . "\">$h</select>"; }
 function bool_in(string $k, bool $v): string { return '<label class="yn"><input type="radio" id="f_' . $k . '" name="' . $k . '" value="1"' . ($v ? ' checked' : '') . '> Yes</label><label class="yn"><input type="radio" name="' . $k . '" value="0"' . ($v ? '' : ' checked') . '> No</label>'; }
+/** Pick a header from small working copies of it. */
+function header_in(string $k, string $v, array $o): string {
+    $h = ''; $b = setting('banner_file');
+    foreach ($o as $a => $n) $h .= '<label class="hopt"><span class="hv"' . ($a === 'image' && $b !== '' ? ' style="background-image:url(\'' . e(url("/uploads/$b")) . '\')"' : '') . '>' . header_art($a) . '</span><span><input type="radio"' . ($a === array_key_first($o) ? ' id="f_' . $k . '"' : '') . ' name="' . $k . '" value="' . e($a) . '"' . ($a === $v ? ' checked' : '') . '> ' . e($n) . '</span></label>';
+    return "<div class=\"hpick\">$h</div>";
+}
 function form(string $title, string $fields, string $button = 'Save', string $extra = '', bool $files = false): string {
     return '<form class="box" method="post"' . ($files ? ' enctype="multipart/form-data"' : '') . '><div class="cat"><h2>' . e($title) . '</h2></div>' . csrf_field() . $fields . '<div class="head act2"><button class="btn">' . e($button) . '</button>' . $extra . '</div></form>';
 }
@@ -123,9 +129,10 @@ function settings_page(string $g, bool $save): void {
         $new = [];
         foreach ($fields as $k => $f) {
             [$type, $label] = $f; $v = post($k);
-            if ($type === 'bool') $v = $v === '1' ? '1' : '0';
+            if ($type === 'bool' || $type === 'check') $v = $v === '1' ? '1' : '0';
             elseif ($type === 'number') { if (!ctype_digit($v)) { $err[] = "$label needs a whole number."; continue; } $v = (string)min((int)$v, 1000000); }
-            elseif ($type === 'select' && !isset($f[4][$v])) continue;
+            elseif (($type === 'select' || $type === 'header') && !isset($f[4][$v])) continue;
+            elseif ($type === 'text' && mb_strlen($v) > ($f[4] ?? 1000)) { $err[] = "$label can have up to " . ($f[4] ?? 1000) . ' characters.'; continue; }
             elseif ($type === 'zone' && !in_array($v, DateTimeZone::listIdentifiers(), true)) { $err[] = 'Pick a time zone from the list.'; continue; }
             elseif ($type === 'secret' && $v === '') continue;
             elseif ($type === 'banner') {
@@ -161,7 +168,7 @@ function settings_page(string $g, bool $save): void {
     foreach ($fields as $k => $f) {
         [$type, $label, , $help] = $f; $v = setting($k);
         $in = match ($type) {
-            'text' => text_in($k, $v), 'area' => area_in($k, $v, $k === 'nav_menu' ? 7 : 4), 'bool' => bool_in($k, $v === '1'), 'select' => select_in($k, $v, $f[4]),
+            'text' => text_in($k, $v, 'maxlength="' . ($f[4] ?? 190) . '"'), 'header' => header_in($k, $v, $f[4]), 'check' => '<label class="yn"><input type="checkbox" id="f_' . $k . '" name="' . $k . '" value="1"' . ($v === '1' ? ' checked' : '') . '> ' . e($f[4]) . '</label>', 'area' => area_in($k, $v, $k === 'nav_menu' ? 7 : 4), 'bool' => bool_in($k, $v === '1'), 'select' => select_in($k, $v, $f[4]),
             'number' => text_in($k, $v, 'type="number" min="0" class="num"'), 'secret' => text_in($k, '', 'type="password" autocomplete="off" placeholder="' . ($v !== '' ? 'Saved' : 'Not set') . '"'),
             'zone' => select_in($k, $v, array_combine(DateTimeZone::listIdentifiers(), array_map(fn($z) => str_replace('_', ' ', $z), DateTimeZone::listIdentifiers()))) . '<p class="s dim">Local time now: ' . e(when(now())) . '</p>',
             'banner' => ($v ? '<img class="ban" src="' . e(url("/uploads/$v")) . '" alt="Current banner"><label class="yn"><input type="checkbox" name="' . $k . '_clear" value="1"> Remove it</label><br>' : '') . '<input id="f_' . $k . '" type="file" name="' . $k . '" accept="image/*">' };
@@ -171,7 +178,7 @@ function settings_page(string $g, bool $save): void {
     $out = errors($err) . form($title, $h, 'Save changes', '', true);
     if ($g === 'email') $out .= mail_panel();
     if ($g === 'captcha') $out .= '<form class="box" method="post"><div class="cat"><h2>Try it</h2></div>' . csrf_field() . '<input type="hidden" name="do" value="test"><div class="a1">' . (captcha_type() === 'none' ? 'No captcha is active.' : captcha_field() . '<button class="btn">Test this captcha</button>') . '</div></form>';
-    cp($title, $out);
+    cp($title, $out, $g === 'layout' ? ['heads' => true] : []);
 }
 
 /* ---- Posts ---- */

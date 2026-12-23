@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 /* Every option on the settings pages. Add one here and it gets a form field, a default and storage.
-   Format: key => [type, label, default, help, extra]. Types: text number bool select area secret banner zone */
+   Format: key => [type, label, default, help, extra]. Types: text number bool check select area secret banner zone header */
 function setting_groups(): array {
     $show = ['none' => 'None', 'question' => 'Question and answer', 'image' => 'Image with letters', 'turnstile' => 'Cloudflare Turnstile', 'hcaptcha' => 'hCaptcha', 'recaptcha' => 'Google reCAPTCHA v2 (checkbox)'];
     return [
@@ -15,14 +15,17 @@ function setting_groups(): array {
         'time_format' => ['select', 'Time format', 'h:i A', '', ['h:i A' => '08:14 PM', 'H:i' => '20:14']],
         'week_start' => ['select', 'Calendar week starts on', '0', '', ['0' => 'Sunday', '1' => 'Monday']],
         'revisions_keep' => ['number', 'Versions to keep per post', '25', 'Older ones are removed when you save. 0 keeps every version.'],
+        'notice_on' => ['bool', 'Show a notice above the header', '0', 'A slim line across the top of every page. Visitors can close it.'],
+        'notice_text' => ['text', 'Notice', '', 'Up to 300 characters. You can use [b]bold[/b], [i]italic[/i] and [url=/posts]a link[/url]. People who closed it see it again when you change the text.', 300],
         'offline' => ['bool', 'Take the site offline', '0', 'Visitors see the message below. You can still browse while logged in.'],
         'offline_message' => ['area', 'Offline message', 'The board is down for maintenance. Please check back soon.', ''],
     ]],
     'layout' => ['Layout and style', [
         'scheme' => ['select', 'Color scheme', 'blue', 'Each one has a light and a dark version.', ['blue' => 'Classic blue', 'graphite' => 'Graphite', 'green' => 'Phosphor green', 'burgundy' => 'Burgundy', 'github' => 'GitHub', 'nord' => 'Nord', 'solarized' => 'Solarized', 'gruvbox' => 'Gruvbox', 'catppuccin' => 'Catppuccin', 'everforest' => 'Everforest']],
         'theme' => ['select', 'Light or dark', 'auto', '', ['auto' => "Follow the reader's device", 'light' => 'Always light', 'dark' => 'Always dark']],
-        'header_style' => ['select', 'Header', 'art', '', ['art' => 'Built-in terminal and server artwork', 'image' => 'My banner image', 'plain' => 'Plain gradient']],
+        'header_style' => ['header', 'Header', 'art', 'The built-in ones follow your color scheme. They stand still for readers whose device asks for less movement.', header_names()],
         'banner_file' => ['banner', 'Banner image', '', 'Fills the header, 128 px tall. About 1180 x 128 works best.'],
+        'snow' => ['check', 'Snow', '0', 'Falls across the whole site, but not in the control panel or for readers whose device asks for less movement.', 'Let it snow'],
         'home_full' => ['number', 'Full entries on the front page', '2', ''],
         'home_stats' => ['bool', 'Show comment stats under front page posts', '1', 'The comments themselves are on each post\'s own page.'],
         'post_stats' => ['bool', 'Show comment stats on each post\'s own page', '1', 'Between the post and its comments. Pick what the box shows below.'],

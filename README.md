@@ -96,7 +96,8 @@ app/public.php      reader pages, comments, votes, feed
 app/admin.php       control panel
 app/settings.php    every option; add a line here and it appears in the panel
 app/content.php     HTML clean-up, BB codes, avatars
-app/views.php       page frame, sidebar boxes, header art
+app/views.php       page frame, sidebar boxes, notice
+app/headers.php     built-in header artwork
 app/captcha.php     captcha types
 app/history.php     versions of posts and pages, redirects
 app/twofactor.php   two-factor login
