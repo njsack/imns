@@ -31,6 +31,7 @@ There are no automated tests yet. Until there are, run `php -l` on changed files
 - No inline scripts or `on...` attributes: the Content Security Policy blocks them. Only a Custom HTML widget in "full access" mode relaxes it, and never for a logged-in user.
 - Readers' content is plain text plus BB codes and is escaped first. Post HTML goes through `clean_html()`.
 - `live()` decides what readers may see. It leaves out pages unless told otherwise.
+- The online list shows only made-up nicknames and crawler names from the `CRAWLERS` list in `views.php`, never anything a visitor sent.
 - Dates are stored in UTC and shown with `fmt()`, `day()` or `when()`.
 - The app cannot write to its own code in production. Only `public/uploads` is writable.
 - PHP in production has no `exec`, `proc_open`, `putenv` or mail program, and `open_basedir` is on.

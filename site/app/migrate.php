@@ -62,7 +62,8 @@ function migrate(): void {
         if (!has_column('poll_votes', 'net')) db()->exec("ALTER TABLE poll_votes ADD net CHAR(64) NOT NULL DEFAULT '', ADD KEY net (poll_id, net)");
         if (!has_column('comments', 'browser')) db()->exec("ALTER TABLE comments ADD browser CHAR(64) NOT NULL DEFAULT ''");
     }
-    if ($from < 8) { // 2.0: internal or external email, and known providers
+    if ($from < 8) { // 2.0: internal or external email with known providers, crawlers in the online list
+        if (!has_column('online', 'bot')) db()->exec("ALTER TABLE online ADD bot VARCHAR(30) NOT NULL DEFAULT ''");
         save_setting('mail_mode', setting('smtp_host') !== '' ? 'smtp' : 'off');
         foreach (mail_providers() as $k => $p) if ($p['host'] !== '' && $p['host'] === setting('smtp_host')) save_setting('smtp_provider', $k);
     }

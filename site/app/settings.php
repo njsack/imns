@@ -35,6 +35,8 @@ function setting_groups(): array {
         'list_size' => ['number', 'Posts per page in the post list', '10', ''],
         'hot_replies' => ['number', 'Replies for an orange "hot" folder', '15', ''],
         'show_online' => ['bool', 'Show the "What\'s going on?" box', '1', ''],
+        'online_names' => ['bool', 'Give guests a nickname there', '1', 'Such as "Sleepy Daemon". Made up, new every day, and never based on who they are.'],
+        'online_bots' => ['bool', 'List crawlers there', '1', 'Search engines and other bots from the last 24 hours, by the name they give themselves.'],
         'footer_text' => ['text', 'Footer text', '', 'For example a copyright line.'],
     ]],
     'comments' => ['Comments', [
