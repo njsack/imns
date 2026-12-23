@@ -54,11 +54,11 @@ function security_page(bool $w): void {
             else {
                 update('users', $id, ['totp_secret' => seal($sec), 'totp_last' => $s]); unset($_SESSION['totp_new']);
                 $_SESSION['codes'] = new_recovery_codes($id); log_in(row('SELECT * FROM users WHERE id=?', [$id]));
-                flash('Two-factor login is on. Other devices have been logged out.'); redirect(url('/admin/security'));
+                mail_security('Two-factor login was turned on.'); flash('Two-factor login is on. Other devices have been logged out.'); redirect(url('/admin/security'));
             }
         } elseif ($on && !second_factor_ok($u, post('code'))) { insert('login_attempts', ['visitor' => twofa_key($id), 'tried_at' => now()]); $err[] = 'That code did not match, or it was already used. Wait for the next one.'; }
-        elseif ($on && $do === 'codes') { $_SESSION['codes'] = new_recovery_codes($id); flash('New recovery codes made. The old ones no longer work.'); redirect(url('/admin/security')); }
-        elseif ($on && $do === 'off') { update('users', $id, ['totp_secret' => '', 'totp_last' => 0, 'recovery_codes' => '']); log_in(row('SELECT * FROM users WHERE id=?', [$id])); flash('Two-factor login is off.', 'warn'); redirect(url('/admin/security')); }
+        elseif ($on && $do === 'codes') { $_SESSION['codes'] = new_recovery_codes($id); mail_security('New recovery codes were made.'); flash('New recovery codes made. The old ones no longer work.'); redirect(url('/admin/security')); }
+        elseif ($on && $do === 'off') { update('users', $id, ['totp_secret' => '', 'totp_last' => 0, 'recovery_codes' => '']); log_in(row('SELECT * FROM users WHERE id=?', [$id])); mail_security('Two-factor login was turned off.'); flash('Two-factor login is off.', 'warn'); redirect(url('/admin/security')); }
     }
     $pass = field('pass', 'Current password', '<input id="f_pass" type="password" name="pass" autocomplete="current-password" required>');
     $code = fn($help) => field('code', 'Code', text_in('code', '', 'maxlength="20" autocomplete="one-time-code" autocapitalize="off" spellcheck="false" required'), $help);
