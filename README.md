@@ -124,4 +124,8 @@ app/migrate.php     database changes after 1.0
 app/schema.sql      tables as of 1.0 (migrate.php adds the rest)
 ```
 
+## License
+
+IMNS is free to use, change and share under the [MIT License](LICENSE).
+
 highlight.js is included under the BSD 3-Clause license (`public/assets/hljs/LICENSE`). qrcode-generator by Kazuhiko Arase is included under the MIT license (notice at the top of `public/assets/qrcode.js`).

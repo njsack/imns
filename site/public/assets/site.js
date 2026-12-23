@@ -28,7 +28,7 @@ all('.captcha[data-src]',c=>{
   const s=document.createElement('script');s.src=c.dataset.src;s.async=true;document.head.append(s)});
 all('[data-newcap]',b=>b.onclick=()=>{const i=b.parentNode.querySelector('img');i.src=i.src.replace(/\?.*/,'')+'?r='+Math.random();$('cap').value='';$('cap').focus()});
 // Notice: the server leaves it out while the cookie matches the current message
-all('[data-notice]',b=>{b.hidden=false;b.onclick=()=>{document.cookie=`imns_notice=${b.dataset.notice};path=${document.body.dataset.base}/;max-age=31536000;samesite=lax`+(location.protocol=='https:'?';secure':'');$('notice').remove()}});
+all('[data-notice]',b=>{b.hidden=false;b.onclick=()=>{document.cookie=`imns_notice=${b.dataset.notice};path=${document.body.dataset.base}/;max-age=31536000;samesite=lax`+(location.protocol=='https:'?';secure':'');const n=$('notice');n.classList.add('out');b.disabled=true;setTimeout(()=>n.remove(),matchMedia('(prefers-reduced-motion:reduce)').matches?0:400)}});
 const m=$('msg');
 if(m){
   all('[data-quote]',b=>b.addEventListener('click',e=>{
