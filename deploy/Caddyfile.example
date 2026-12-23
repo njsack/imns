@@ -31,6 +31,9 @@ www.{$DOMAIN} {
 	}
 
 	route {
+		# Only Authelia may say who someone is. Keep this above the import.
+		request_header -Remote*
+
 		@panel path /admin /admin/*
 		import authelia @panel
 

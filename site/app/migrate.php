@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 /* Database changes since 1.0. boot.php runs the missing ones by itself after an update; each step can safely run twice. */
-const DB_VERSION = 3;
+const DB_VERSION = 4;
 function has_column(string $t, string $c): bool { return (bool)val('SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name=? AND column_name=?', [$t, $c]); }
 function migrate(): void {
     if (!val("SELECT GET_LOCK('imns_migrate', 30)")) throw new RuntimeException('Another upgrade is running.');
@@ -38,6 +38,11 @@ function migrate(): void {
             if ($moved) save_nav(array_map(fn($i) => isset($moved[$i[1]]) ? [$i[0], $moved[$i[1]], $i[2]] : $i, nav_items()));
         }
         q("DELETE FROM settings WHERE name IN ('sidebar','links','custom_title','custom_html')");
+    }
+    if ($from < 4) { // 1.3: logins that outlast the PHP session
+        db()->exec("CREATE TABLE IF NOT EXISTS logins (
+            token CHAR(64) NOT NULL PRIMARY KEY, user_id INT UNSIGNED NOT NULL, print CHAR(20) NOT NULL, seen_at DATETIME NOT NULL,
+            KEY seen (seen_at), FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
     }
     save_setting('db_version', (string)DB_VERSION);
     q("SELECT RELEASE_LOCK('imns_migrate')")->fetchAll();

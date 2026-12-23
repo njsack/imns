@@ -74,6 +74,7 @@ The GitHub widget calls api.github.com from the server, at most once an hour, an
 - **Two-factor codes rejected?** Check the server clock with `timedatectl`. Codes allow 30 seconds of drift.
 - **Locked out:** `sudo -u www-data php bin/reset-password.php yourusername`
 - **Errors** go to the PHP error log. Failed logins are logged there too, as `IMNS: failed login from <ip>`.
+- **External login (Authelia and similar):** Control panel > Login options. The proxy must require a login for `/admin` and everything under it, send the username in the `Remote-User` header, and remove any `Remote-*` header a visitor sends. Locked out? Add `'auth' => 'internal',` to `config.php`.
 - **Behind a proxy or Cloudflare:** set up nginx `real_ip` or Apache `mod_remoteip`. Otherwise every visitor shares one address, and comment and login limits hit everyone at once.
 - **Comment emails** use PHP's `mail()`, so the server needs an MTA such as msmtp or Postfix.
 
@@ -99,6 +100,7 @@ app/views.php       page frame, sidebar boxes, header art
 app/captcha.php     captcha types
 app/history.php     versions of posts and pages, redirects
 app/twofactor.php   two-factor login
+app/login.php       staying logged in, external login
 app/widgets.php     sidebar widgets
 app/migrate.php     database changes after 1.0
 app/schema.sql      tables as of 1.0 (migrate.php adds the rest)

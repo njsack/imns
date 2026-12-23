@@ -56,6 +56,11 @@ function setting_groups(): array {
         'feed_full' => ['bool', 'Put full posts in the feed', '1', 'Otherwise the feed has excerpts only.'],
         'feed_count' => ['number', 'Posts in the feed', '15', ''],
         'noindex' => ['bool', 'Ask search engines not to list this site', '0', 'Useful until you are ready to launch.'],
+    ]],
+    'login' => ['Login options', [
+        'login_days' => ['select', 'Stay logged in', '7', 'Counted from your last visit.', ['0' => 'Until I close the browser', '1' => 'For 1 day', '7' => 'For 7 days', '30' => 'For 30 days']],
+        'auth_mode' => ['select', 'Who checks your login', 'internal', 'External login skips the IMNS password and two-factor code, so the proxy is the only lock on the control panel.', ['internal' => 'IMNS', 'external' => 'External, such as Authelia']],
+        'auth_user' => ['text', 'External username', '', 'Only this user can open the control panel with external login. ' . (proxy_user() !== '' ? 'Your proxy says you are: ' . proxy_user() : 'Your proxy is not sending a username right now.')],
     ]]];
 }
 function setting_defaults(): array {

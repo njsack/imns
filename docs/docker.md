@@ -53,6 +53,32 @@ Until the IMNS admin account exists, anyone who reaches the site could run its i
 
 The blog is now public; `/admin` stays behind Authelia.
 
+## Log in with Authelia only
+
+By default you log in twice: to Authelia, then to IMNS. To skip the second one:
+
+1. In the IMNS site block of your `Caddyfile`, add this as the first line inside `route {`, above `import authelia @panel`. Without it, visitors could send their own username.
+
+   ```
+   request_header -Remote*
+   ```
+
+2. Check it and reload Caddy:
+
+   ```bash
+   docker exec caddy caddy validate --config /etc/caddy/Caddyfile
+   ```
+
+   ```bash
+   docker exec caddy caddy reload --config /etc/caddy/Caddyfile
+   ```
+
+3. In the control panel, open **Login options**, pick **External** and enter your Authelia username. IMNS only accepts it if Authelia is sending that same name.
+
+Authelia is then the only lock on the control panel, and its own session times decide how often you log in. Your IMNS password and two-factor login stay saved for when you switch back.
+
+**Locked out?** Add `'auth' => 'internal',` to the list in `~/docker/imns/site/config.php`. The IMNS login is back within seconds.
+
 ## Backups
 
 ```bash

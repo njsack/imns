@@ -3,13 +3,14 @@ declare(strict_types=1);
 /* The control panel. Every page here needs a login. */
 
 function admin_route(string $p, string $method): void {
+    if ($p === 'login' && external_auth()) redirect(url('/admin'));
     if ($p === 'login') { login_page($method); return; }
     if (!user()) { $_SESSION['after_login'] = $method === 'GET' ? "/admin" . ($p ? "/$p" : '') : '/admin'; if (str_contains($_SERVER['HTTP_ACCEPT'] ?? '', 'application/json')) fail(401, 'You are logged out. Log in again in another tab, then retry.'); redirect(url('/admin/login')); }
     header('Cache-Control: no-store');
     $w = $method === 'POST';
     [$a, $b] = array_pad(explode('/', $p, 2), 2, '');
     match (true) {
-        $p === '' => dash(), $p === 'logout' && $w => (function () { $_SESSION = []; session_regenerate_id(true); flash('You are logged out.'); redirect(url('/')); })(),
+        $p === '' => dash(), $p === 'logout' && $w => (function () { log_out(); flash(external_auth() ? 'You are logged out of IMNS. Opening the control panel logs you in again until you also log out of your proxy.' : 'You are logged out.'); redirect(url('/')); })(),
         $p === 'sample' && $w => remove_sample(),
         $a === 'settings' && isset(setting_groups()[$b ?: 'general']) => settings_page($b ?: 'general', $w),
         $p === 'menu' => menu_page($w),
@@ -31,7 +32,7 @@ function cp(string $title, string $main, array $o = []): void {
     $menu = ['Content' => ['' => 'Dashboard', 'posts/new' => 'Write a post', 'posts' => 'Posts', 'pages' => 'Pages', 'categories' => 'Categories', 'media' => 'Images', 'polls' => 'Polls'],
         'Community' => ['comments' => 'Comments' . ($pend ? " ($pend)" : ''), 'settings/comments' => 'Comment options', 'settings/captcha' => 'Captcha'],
         'Site options' => ['settings/general' => 'General', 'menu' => 'Menu bar', 'widgets' => 'Sidebar', 'settings/layout' => 'Layout and style', 'settings/feeds' => 'Feed and search engines', 'redirects' => 'Redirects', 'bbcodes' => 'BB codes'],
-        'You' => ['profile' => 'Profile and avatar', 'security' => 'Two-factor login']];
+        'You' => ['profile' => 'Profile and avatar', 'security' => 'Two-factor login', 'settings/login' => 'Login options']];
     $here = trim(substr($GLOBALS['path'], 6), '/'); if ($here === 'settings') $here = 'settings/general';
     $best = $here; if (!in_array($here, array_merge(...array_map('array_keys', array_values($menu))), true)) $best = explode('/', $here)[0];
     $m = '';
@@ -97,7 +98,7 @@ function dash(): void {
     if (is_writable(CONFIG_FILE)) $warn[] = 'config.php can be changed by the web server. Make it read-only: chmod 640 config.php and chown it to root.';
     if (!extension_loaded('gd')) $warn[] = 'The PHP gd extension is missing. The image captcha and avatar uploads need it.';
     if (setting('captcha') !== captcha_type()) $warn[] = 'Your chosen captcha is missing its keys or questions, so the image captcha is being used instead.';
-    if (user()['totp_secret'] === '') $warn[] = 'Two-factor login is off. Turn it on in the menu under You.';
+    if (!external_auth() && user()['totp_secret'] === '') $warn[] = 'Two-factor login is off. Turn it on in the menu under You.';
     if (!str_starts_with(setting('site_url'), 'https://')) $warn[] = 'The site address does not use https://. Your login is sent unencrypted without it.';
     $info = ['IMNS' => IMNS_VERSION, 'PHP' => PHP_VERSION, 'Database' => (string)val('SELECT VERSION()'), 'Largest upload' => ini_get('upload_max_filesize'), 'Images' => $n('SELECT COUNT(*) FROM media') . ' (' . round((int)val('SELECT COALESCE(SUM(size),0) FROM media') / 1048576, 1) . ' MB)'];
     $out .= box('Server', ($warn ? '<div class="a1 warnlist">' . implode('<br>', array_map('e', $warn)) . '</div>' : '') . '<div class="a1 s">' . implode('<br>', array_map(fn($k, $v) => e($k) . ': <b>' . e($v) . '</b>', array_keys($info), $info)) . '</div>', '', true);
@@ -132,6 +133,10 @@ function settings_page(string $g, bool $save): void {
             if ($k === 'admin_email' && $v !== '' && !filter_var($v, FILTER_VALIDATE_EMAIL)) { $err[] = 'The notification email is not valid.'; continue; }
             $new[$k] = $v;
         }
+        if ($g === 'login' && ($new['auth_mode'] ?? '') === 'external' && ($new['auth_user'] === '' || $new['auth_user'] !== proxy_user())) { // or you would lock yourself out
+            $err[] = proxy_user() === '' ? 'External login was not turned on: your proxy is not sending a username.' : 'External login was not turned on: the external username must match the one your proxy sends, ' . proxy_user() . '.';
+            unset($new['auth_mode'], $new['auth_user']);
+        }
         foreach ($new as $k => $v) save_setting($k, $v);
         if (!$err) { flash('Settings saved.'); redirect(url("/admin/settings/$g")); }
         array_unshift($err, 'Everything else was saved, but:');
@@ -146,6 +151,7 @@ function settings_page(string $g, bool $save): void {
             'banner' => ($v ? '<img class="ban" src="' . e(url("/uploads/$v")) . '" alt="Current banner"><label class="yn"><input type="checkbox" name="' . $k . '_clear" value="1"> Remove it</label><br>' : '') . '<input id="f_' . $k . '" type="file" name="' . $k . '" accept="image/*">' };
         $h .= field($k, $label, $in, $help);
     }
+    if ($g === 'login' && config('auth') === 'internal') $h = '<div class="a1"><b>config.php keeps the IMNS login on.</b> Remove the auth line there to use external login.</div>' . $h;
     $out = errors($err) . form($title, $h, 'Save changes', '', true);
     if ($g === 'captcha') $out .= '<form class="box" method="post"><div class="cat"><h2>Try it</h2></div>' . csrf_field() . '<input type="hidden" name="do" value="test"><div class="a1">' . (captcha_type() === 'none' ? 'No captcha is active.' : captcha_field() . '<button class="btn">Test this captcha</button>') . '</div></form>';
     cp($title, $out);
