@@ -1,6 +1,6 @@
 <?php
 declare(strict_types=1);
-foreach (['lib', 'login', 'settings', 'content', 'captcha', 'views', 'public', 'admin', 'migrate', 'history', 'twofactor', 'widgets', 'mail', 'images', 'sessions', 'headers'] as $f) require __DIR__ . "/$f.php";
+foreach (['lib', 'login', 'settings', 'content', 'captcha', 'views', 'public', 'admin', 'migrate', 'history', 'twofactor', 'widgets', 'mail', 'images', 'sessions', 'headers', 'downloads'] as $f) require __DIR__ . "/$f.php";
 ini_set('display_errors', '0');
 set_exception_handler(function (Throwable $x) {
     error_log('IMNS: ' . $x);

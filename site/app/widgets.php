@@ -122,14 +122,29 @@ function github_get(string $path): array {
     $j = $body === false ? null : json_decode($body, true);
     return [$code, is_array($j) ? $j : null];
 }
+function github_why(int $code, string $what): string { return match (true) { $code === 404 => "GitHub has no public $what.", $code === 403 || $code === 429 => 'GitHub is limiting requests from this server right now. It will be tried again later.', default => 'GitHub could not be reached. It will be tried again later.' }; }
+/** What is kept about a repository. $rel is the release known so far, for when GitHub does not answer. */
+function github_item(array $r, ?array $rel): ?array {
+    $full = (string)($r['full_name'] ?? ''); if (!preg_match('~^[\w.-]+/[\w.-]+$~', $full)) return null;
+    [$code, $j] = github_get("/repos/$full/releases/latest");
+    if ($code === 200 && $j) $rel = ['tag' => cut((string)($j['tag_name'] ?? ''), 40), 'at' => (string)($j['published_at'] ?? '')]; elseif ($code === 404) $rel = null;
+    $lic = (string)($r['license']['spdx_id'] ?? '');
+    return ['archived' => !empty($r['archived']), 'license' => $lic === 'NOASSERTION' ? '' : cut($lic, 40), 'full' => $full, 'name' => cut((string)($r['name'] ?? $full), 100), 'desc' => cut((string)($r['description'] ?? ''), 200), 'lang' => cut((string)($r['language'] ?? ''), 40), 'stars' => (int)($r['stargazers_count'] ?? 0), 'pushed' => (string)($r['pushed_at'] ?? ''), 'rel' => $rel];
+}
+/** Language, stars and age, as small print. */
+function github_facts(array $r): string {
+    $rel = $r['rel'] ?? null;
+    return ($r['lang'] !== '' ? '<span><i style="background:' . (LANG_COLORS[$r['lang']] ?? '#8a93a8') . '"></i>' . e($r['lang']) . '</span>' : '')
+            . ($r['stars'] ? '<span title="' . number_format($r['stars']) . ' stars"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1l2.100 4.500 4.900.600-3.600 3.400.900 4.900L8 12l-4.300 2.400.900-4.900L1 6.100l4.900-.600z"/></svg>' . ($r['stars'] >= 1000 ? round($r['stars'] / 1000, 1) . 'k' : $r['stars']) . '</span>' : '')
+            . '<span>' . e($rel ? 'Released ' . ago($rel['at']) : 'Updated ' . ago($r['pushed'])) . '</span>';
+}
 /** Fetch fresh data and store it. Returns an error message, or '' if all went well. Old data is kept when GitHub is unreachable. */
 function github_refresh(array $w): string {
     $c = widget_config($w); $src = github_source($c['source']); $n = max(1, min(10, (int)$c['count']));
     $old = json_decode((string)$w['cache'], true); $old = is_array($old) ? $old : ['items' => []]; $err = ''; $repos = [];
-    $why = fn(int $code, string $what) => match (true) { $code === 404 => "GitHub has no public $what.", $code === 403 || $code === 429 => 'GitHub is limiting requests from this server right now. It will be tried again later.', default => 'GitHub could not be reached. It will be tried again later.' };
     if ($src['user'] ?? '') {
         [$code, $j] = github_get('/users/' . $src['user'] . '/repos?type=owner&sort=pushed&per_page=100');
-        if ($code !== 200 || $j === null) $err = $why($code, 'account named ' . $src['user']);
+        if ($code !== 200 || $j === null) $err = github_why($code, 'account named ' . $src['user']);
         else {
             $repos = array_values(array_filter($j, fn($r) => is_array($r) && empty($r['fork']) && empty($r['archived']) && empty($r['private'])));
             if ($c['sort'] === 'stars') usort($repos, fn($a, $b) => ($b['stargazers_count'] ?? 0) <=> ($a['stargazers_count'] ?? 0));
@@ -138,15 +153,11 @@ function github_refresh(array $w): string {
         }
     } else foreach (array_slice($src['repos'] ?? [], 0, $n) as $r) {
         [$code, $j] = github_get("/repos/$r");
-        if ($code === 200 && $j && empty($j['private'])) $repos[] = $j; else { $err = $why($code, "repository named $r"); if ($code !== 404) break; }
+        if ($code === 200 && $j && empty($j['private'])) $repos[] = $j; else { $err = github_why($code, "repository named $r"); if ($code !== 404) break; }
     }
     $items = []; $prev = array_column($old['items'], null, 'full');
     foreach ($repos as $r) {
-        $full = (string)($r['full_name'] ?? ''); if (!preg_match('~^[\w.-]+/[\w.-]+$~', $full)) continue;
-        $rel = $prev[$full]['rel'] ?? null;
-        [$code, $j] = github_get("/repos/$full/releases/latest");
-        if ($code === 200 && $j) $rel = ['tag' => cut((string)($j['tag_name'] ?? ''), 40), 'at' => (string)($j['published_at'] ?? '')]; elseif ($code === 404) $rel = null;
-        $items[] = ['full' => $full, 'name' => cut((string)($r['name'] ?? $full), 100), 'desc' => cut((string)($r['description'] ?? ''), 200), 'lang' => cut((string)($r['language'] ?? ''), 40), 'stars' => (int)($r['stargazers_count'] ?? 0), 'pushed' => (string)($r['pushed_at'] ?? ''), 'rel' => $rel];
+        if ($i = github_item($r, $prev[$r['full_name'] ?? '']['rel'] ?? null)) $items[] = $i;
     }
     $keep = $err !== '' && !$items; $hours = max(1, min(24, (int)$c['hours']));
     update('widgets', (int)$w['id'], ['cache' => json_encode(['user' => $src['user'] ?? '', 'items' => $keep ? $old['items'] : $items, 'error' => $err], JSON_INVALID_UTF8_SUBSTITUTE), 'refresh_after' => now($err === '' ? $hours * 3600 : 900)]);
@@ -173,9 +184,7 @@ function github_html(array $w, array $c): string {
         $h .= '<li class="a1 gh"><a class="ghn" href="' . e($link) . '" rel="noopener">' . e($r['name']) . '</a>'
             . ($rel && $rel['tag'] !== '' ? '<a class="ver' . ($new ? ' new' : '') . '" href="' . e($link . '/releases/tag/' . rawurlencode($rel['tag'])) . '" rel="noopener" title="Latest release">' . e($rel['tag']) . '</a>' : '')
             . ($c['desc'] === '1' && $r['desc'] !== '' ? '<p>' . e($r['desc']) . '</p>' : '')
-            . '<div class="ghm">' . ($r['lang'] !== '' ? '<span><i style="background:' . (LANG_COLORS[$r['lang']] ?? '#8a93a8') . '"></i>' . e($r['lang']) . '</span>' : '')
-            . ($r['stars'] ? '<span title="' . number_format($r['stars']) . ' stars"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1l2.100 4.500 4.900.600-3.600 3.400.900 4.900L8 12l-4.300 2.400.900-4.900L1 6.100l4.900-.600z"/></svg>' . ($r['stars'] >= 1000 ? round($r['stars'] / 1000, 1) . 'k' : $r['stars']) . '</span>' : '')
-            . '<span>' . e($rel ? 'Released ' . ago($rel['at']) : 'Updated ' . ago($r['pushed'])) . '</span></div></li>';
+            . '<div class="ghm">' . github_facts($r) . '</div></li>';
     }
     return "<ul class=\"rows\">$h</ul>" . (!empty($d['user']) ? '<div class="a2"><a href="https://github.com/' . e($d['user']) . '" rel="noopener">More on GitHub</a></div>' : '');
 }

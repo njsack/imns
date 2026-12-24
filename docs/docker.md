@@ -104,7 +104,7 @@ sudo cp systemd/imns-backup.timer /etc/systemd/system/
 sudo systemctl daemon-reload && sudo systemctl enable --now imns-backup.timer
 ```
 
-Each file in `backups` holds the database, uploads and secrets, so it is as sensitive as the server itself. Copy them to another machine, encrypted. The newest 14 are kept.
+Each file in `backups` holds the database, uploads and secrets, so it is as sensitive as the server itself. Copy them to another machine, encrypted. The newest 14 are kept, so files you offer for download take up to 14 times their size here.
 
 **Restore** on a fresh install, before opening the site: unpack the backup, put `uploads` and `secrets` in place *before the first start*, run `sudo ./setup.sh`, then:
 
@@ -143,5 +143,6 @@ sudo docker compose exec php php /srv/imns/bin/disable-2fa.php yourusername
 - **Every comment shows the same address:** visitors' addresses are being rewritten before Caddy sees them. Check for rootless Docker, or for a proxy or tunnel in front.
 - **502 from Caddy:** Caddy is not on `proxy-imns`, or PHP is not healthy yet (`sudo docker compose ps`).
 - **404 on styles and images, with your own Caddy:** its two IMNS volumes are missing or point to the wrong folder. Check with `docker exec caddy ls /srv/imns/public`.
+- **Large downloads stop after a minute:** the PHP image is older than version 2.1. Run `sudo docker compose up -d --build`.
 - **Email** is off until you set it up under Site options > Email. PHP here has no mail program and does not need one: IMNS talks to mail servers itself. Internal sending only works if your connection allows outgoing port 25.
 - **Failed IMNS logins** are logged by PHP as `IMNS: failed login from <ip>` (`sudo docker compose logs php`).

@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 /* Database changes since 1.0. boot.php runs the missing ones by itself after an update; each step can safely run twice. */
-const DB_VERSION = 8;
+const DB_VERSION = 9;
 function has_column(string $t, string $c): bool { return (bool)val('SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name=? AND column_name=?', [$t, $c]); }
 function migrate(): void {
     if (!val("SELECT GET_LOCK('imns_migrate', 30)")) throw new RuntimeException('Another upgrade is running.');
@@ -66,6 +66,17 @@ function migrate(): void {
         if (!has_column('online', 'bot')) db()->exec("ALTER TABLE online ADD bot VARCHAR(30) NOT NULL DEFAULT ''");
         save_setting('mail_mode', setting('smtp_host') !== '' ? 'smtp' : 'off');
         foreach (mail_providers() as $k => $p) if ($p['host'] !== '' && $p['host'] === setting('smtp_host')) save_setting('smtp_provider', $k);
+    }
+    if ($from < 9) { // 2.1: page templates, files with statistics, entries on Downloads pages
+        $end = 'ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci';
+        if (!has_column('posts', 'template')) db()->exec("ALTER TABLE posts ADD template VARCHAR(20) NOT NULL DEFAULT 'standard'");
+        db()->exec("CREATE TABLE IF NOT EXISTS files (id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY, slug VARCHAR(90) NOT NULL UNIQUE, name VARCHAR(150) NOT NULL, note VARCHAR(255) NOT NULL DEFAULT '', file VARCHAR(80) NOT NULL, size BIGINT UNSIGNED NOT NULL, sha256 CHAR(64) NOT NULL,
+            public TINYINT(1) NOT NULL DEFAULT 1, downloads INT UNSIGNED NOT NULL DEFAULT 0, bots INT UNSIGNED NOT NULL DEFAULT 0, bytes BIGINT UNSIGNED NOT NULL DEFAULT 0, created_at DATETIME NOT NULL, updated_at DATETIME NOT NULL) $end");
+        db()->exec("CREATE TABLE IF NOT EXISTS file_days (file_id INT UNSIGNED NOT NULL, day DATE NOT NULL, downloads INT UNSIGNED NOT NULL DEFAULT 0, bots INT UNSIGNED NOT NULL DEFAULT 0, bytes BIGINT UNSIGNED NOT NULL DEFAULT 0, PRIMARY KEY (file_id, day), KEY day (day), FOREIGN KEY (file_id) REFERENCES files(id) ON DELETE CASCADE) $end");
+        db()->exec("CREATE TABLE IF NOT EXISTS downloads (id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY, post_id INT UNSIGNED NOT NULL, position INT NOT NULL DEFAULT 1, shown TINYINT(1) NOT NULL DEFAULT 1, name VARCHAR(120) NOT NULL, body TEXT NOT NULL, rating TINYINT UNSIGNED NOT NULL DEFAULT 0,
+            url VARCHAR(500) NOT NULL DEFAULT '', repo VARCHAR(200) NOT NULL DEFAULT '', label VARCHAR(40) NOT NULL DEFAULT '', category VARCHAR(60) NOT NULL DEFAULT '', platform VARCHAR(120) NOT NULL DEFAULT '', license VARCHAR(60) NOT NULL DEFAULT '',
+            file_id INT UNSIGNED NULL, media_id INT UNSIGNED NULL, gh TEXT NULL, gh_after DATETIME NOT NULL DEFAULT '2000-01-01 00:00:00', created_at DATETIME NOT NULL, KEY page (post_id, position),
+            FOREIGN KEY (post_id) REFERENCES posts(id) ON DELETE CASCADE, FOREIGN KEY (file_id) REFERENCES files(id) ON DELETE SET NULL, FOREIGN KEY (media_id) REFERENCES media(id) ON DELETE SET NULL) $end");
     }
     save_setting('db_version', (string)DB_VERSION);
     q("SELECT RELEASE_LOCK('imns_migrate')")->fetchAll();

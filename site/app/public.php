@@ -16,6 +16,7 @@ function public_route(string $path, string $method): void {
     }
     if ($method === 'POST' && $path !== '/follow') { match ($path) { '/comment' => add_comment(), '/comment/preview' => preview_comment(), '/vote' => add_vote(), default => fail(404, 'That page does not exist.') }; return; }
     if ($path === '/follow') { follow_page($method); return; }
+    if (preg_match('~^/download/([a-z0-9-]+)$~', $path, $m)) send_file($m[1], $method);
     if (preg_match('~^/widget/(\d+)$~', $path, $m)) { widget_frame((int)$m[1]); return; }
     if (preg_match('~^/post/([a-z0-9-]+)$~', $path, $m)) { track(); show_post($m[1]); return; }
     if (preg_match('~^/category/([a-z0-9-]+)$~', $path, $m)) { track(); show_list(['cat' => $m[1]]); return; }
@@ -54,8 +55,11 @@ function show_page(string $slug): void {
     if (!user() && empty($_SESSION['seen'][$p['id']])) { q('UPDATE posts SET views=views+1 WHERE id=?', [$p['id']]); $_SESSION['seen'][$p['id']] = 1; }
     $isLive = $p['status'] === 'published';
     $h = $isLive ? '' : '<div class="box msg warn"><div class="a1">Only you can see this: it is a draft.</div></div>';
-    $h .= '<article class="box" id="post' . $p['id'] . '"><div class="cat"><h2>' . e($p['title']) . '</h2></div><div class="a1 post">' . render_post($p['body']) . '</div>'
+    $tpl = $p['template'];
+    if ($tpl === 'standard' || trim($p['body']) !== '') $h .= '<article class="box" id="post' . $p['id'] . '"><div class="cat"><h2>' . e($p['title']) . '</h2></div><div class="a1 post">' . render_post($p['body']) . '</div>'
         . (user() || $p['edited_at'] ? '<div class="a2 act"><span class="dim">' . ($p['edited_at'] ? 'Last edited ' . e(day($p['edited_at'])) : '') . '</span>' . (user() ? '<a class="btn" href="' . e(url('/admin/pages/' . $p['id'])) . '">Edit</a>' : '') . '</div>' : '') . '</article>';
+    elseif (user()) $h .= '<div class="box"><div class="a2 act"><a class="btn" href="' . e(url('/admin/pages/' . $p['id'])) . '">Edit</a></div></div>';
+    $h .= match ($tpl) { 'downloads' => downloads_box($p), 'archive' => archive_box($p), default => '' };
     page($p['title'], $h . comments_box($p), ['desc' => excerpt_of($p), 'canonical' => '/' . $p['slug'], 'noindex' => !$isLive]);
 }
 function show_list(array $f): void {
@@ -143,12 +147,14 @@ function list_box(array $f, string $title): string {
     $w = live('p', isset($f['q']) ? '' : 'post'); $a = []; // searches cover pages too
     if (isset($f['cat'])) { $w .= ' AND c.slug=?'; $a[] = $f['cat']; }
     if (isset($f['tag'])) { $w .= ' AND EXISTS (SELECT 1 FROM post_tags t WHERE t.post_id=p.id AND t.slug=?)'; $a[] = $f['tag']; }
-    foreach (preg_split('/\s+/', $f['q'] ?? '', 8, PREG_SPLIT_NO_EMPTY) as $word) { $w .= ' AND (p.title LIKE ? OR p.body LIKE ? OR EXISTS (SELECT 1 FROM post_tags t WHERE t.post_id=p.id AND t.name LIKE ?))'; $l = '%' . addcslashes($word, '%_\\') . '%'; array_push($a, $l, $l, $l); }
+    foreach (preg_split('/\s+/', $f['q'] ?? '', 8, PREG_SPLIT_NO_EMPTY) as $word) { $w .= ' AND (p.title LIKE ? OR p.body LIKE ? OR EXISTS (SELECT 1 FROM post_tags t WHERE t.post_id=p.id AND t.name LIKE ?) OR (p.template=\'downloads\' AND EXISTS (SELECT 1 FROM downloads d WHERE d.post_id=p.id AND d.shown=1 AND (d.name LIKE ? OR d.body LIKE ?))))'; $l = '%' . addcslashes($word, '%_\\') . '%'; array_push($a, $l, $l, $l, $l, $l); }
     if (isset($f['date'])) { $w .= ' AND p.published_at>=? AND p.published_at<?'; array_push($a, to_utc($f['date']), to_utc($f['date'] . ' +1 day')); }
+    if (isset($f['from'])) { $w .= ' AND p.published_at>=?'; $a[] = to_utc($f['from']); }
+    if (isset($f['to'])) { $w .= ' AND p.published_at<?'; $a[] = to_utc($f['to'] . ' +1 day'); }
     $total = (int)val("SELECT COUNT(*) FROM posts p LEFT JOIN categories c ON c.id=p.category_id WHERE $w", $a);
     $per = num('list_size', 1, 100); $pages = max(1, (int)ceil($total / $per)); $pg = max(1, min($pages, (int)get('page')));
     $r = post_rows($w, $a, 'ORDER BY ' . ($s === 'date' ? 'p.sticky DESC, ' : '') . "{$sorts[$s]} $dir, p.id DESC LIMIT $per OFFSET " . ($pg - 1) * $per);
-    $lp = $path === '/' ? '/posts' : $path; $keep = ['q' => $f['q'] ?? null, 'date' => $f['date'] ?? null];
+    $lp = $path === '/' ? '/posts' : $path; $keep = ['q' => $f['q'] ?? null, 'date' => $f['date'] ?? null, 'from' => $f['from'] ?? null, 'to' => $f['to'] ?? null];
     $th = function ($k, $l) use ($s, $dir, $lp, $keep) { $nd = $s === $k ? ($dir === 'asc' ? 'desc' : 'asc') : ($k === 'title' ? 'asc' : 'desc'); return '<th' . ($s === $k ? ' aria-sort="' . $dir . 'ending"' : '') . '><a rel="nofollow" href="' . e(url($lp, $keep + ['sort' => $k, 'dir' => $nd])) . "\">$l</a></th>"; };
     $h = '<table><thead><tr><th></th>' . $th('title', 'Post') . $th('date', 'Date') . (on('comments_show') ? $th('replies', 'Replies') : '') . $th('views', 'Views') . '</tr></thead><tbody>';
     $hot = num('hot_replies', 1);
@@ -241,4 +247,4 @@ function sitemap(): void {
     foreach (rows('SELECT slug, type, COALESCE(edited_at, published_at) t FROM posts p WHERE ' . live('p', '') . ' ORDER BY published_at DESC LIMIT 50000') as $p) echo '<url><loc>' . e(full_url(($p['type'] === 'page' ? '/' : '/post/') . $p['slug'])) . '</loc><lastmod>' . substr($p['t'], 0, 10) . '</lastmod></url>';
     echo '</urlset>';
 }
-function robots(): void { header('Content-Type: text/plain'); echo "User-agent: *\n" . (on('noindex') ? "Disallow: /\n" : 'Disallow: ' . url('/admin') . "\nSitemap: " . full_url('/sitemap.xml') . "\n"); }
+function robots(): void { header('Content-Type: text/plain'); echo "User-agent: *\n" . (on('noindex') ? "Disallow: /\n" : 'Disallow: ' . url('/admin') . "\nDisallow: " . url('/download/') . "\nSitemap: " . full_url('/sitemap.xml') . "\n"); }

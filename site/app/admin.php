@@ -15,6 +15,8 @@ function admin_route(string $p, string $method): void {
         $a === 'settings' && isset(setting_groups()[$b ?: 'general']) => settings_page($b ?: 'general', $w),
         $p === 'menu' => menu_page($w),
         $p === 'posts' => posts_page(), $a === 'posts' && ($b === 'new' || ctype_digit($b)) => post_edit((int)$b, $w, 'post'),
+        $p === 'files' => files_page($w), $p === 'files/upload' && $w => upload_piece(), $a === 'files' && ctype_digit($b) => file_edit((int)$b, $w),
+        (bool)preg_match('~^pages/(\d+)/entries$~', $p, $m) && $w => entries_save((int)$m[1]), (bool)preg_match('~^pages/(\d+)/entries/(new|\d+)$~', $p, $m) => entry_edit((int)$m[1], (int)$m[2], $w),
         $p === 'pages' => pages_page(), $a === 'pages' && ($b === 'new' || ctype_digit($b)) => post_edit((int)$b, $w, 'page'),
         (bool)preg_match('~^(?:posts|pages)/(\d+)/history$~', $p, $m) => history_page((int)$m[1], $w),
         $p === 'widgets' => widgets_page($w), $a === 'widgets' && ($b === 'new' || ctype_digit($b)) => widget_edit((int)$b, $w),
@@ -29,7 +31,7 @@ function json_out(array $d): never { header('Content-Type: application/json'); e
 
 function cp(string $title, string $main, array $o = []): void {
     $pend = (int)val("SELECT COUNT(*) FROM comments WHERE status='pending'");
-    $menu = ['Content' => ['' => 'Dashboard', 'posts/new' => 'Write a post', 'posts' => 'Posts', 'pages' => 'Pages', 'categories' => 'Categories', 'media' => 'Images', 'polls' => 'Polls'],
+    $menu = ['Content' => ['' => 'Dashboard', 'posts/new' => 'Write a post', 'posts' => 'Posts', 'pages' => 'Pages', 'categories' => 'Categories', 'media' => 'Images', 'files' => 'Files', 'polls' => 'Polls'],
         'Community' => ['comments' => 'Comments' . ($pend ? " ($pend)" : ''), 'settings/comments' => 'Comment options', 'settings/captcha' => 'Captcha'],
         'Site options' => ['settings/general' => 'General', 'menu' => 'Menu bar', 'widgets' => 'Sidebar', 'settings/layout' => 'Layout and style', 'settings/feeds' => 'Feed and search engines', 'settings/email' => 'Email', 'redirects' => 'Redirects', 'bbcodes' => 'BB codes'],
         'You' => ['profile' => 'Profile and avatar', 'security' => 'Two-factor login', 'settings/login' => 'Login options']];
@@ -202,13 +204,13 @@ function posts_page(): void {
 function pages_page(): void {
     $h = '<table class="grid plist"><tr><th>Title</th><th>Status</th><th>Address</th><th>In menu</th><th>Views</th></tr>'; $menu = array_column(nav_items(), 1);
     $r = rows("SELECT * FROM posts WHERE type='page' ORDER BY title");
-    foreach ($r as $p) $h .= '<tr><td><a href="' . e(url('/admin/pages/' . $p['id'])) . '"><b>' . e($p['title']) . '</b></a></td><td class="nw">' . ($p['status'] === 'draft' ? 'Draft' : 'Published') . '</td><td><a href="' . e(post_url($p)) . '">/' . e($p['slug']) . '</a></td><td>' . (in_array('/' . $p['slug'], $menu, true) ? 'Yes' : 'No') . "</td><td>{$p['views']}</td></tr>";
+    foreach ($r as $p) $h .= '<tr><td><a href="' . e(url('/admin/pages/' . $p['id'])) . '"><b>' . e($p['title']) . '</b></a>' . ($p['template'] !== 'standard' ? '<br><span class="dim">' . e(TEMPLATES[$p['template']] ?? '') . '</span>' : '') . '</td><td class="nw">' . ($p['status'] === 'draft' ? 'Draft' : 'Published') . '</td><td><a href="' . e(post_url($p)) . '">/' . e($p['slug']) . '</a></td><td>' . (in_array('/' . $p['slug'], $menu, true) ? 'Yes' : 'No') . "</td><td>{$p['views']}</td></tr>";
     cp('Pages', box('Pages', ($r ? "$h</table>" : '<div class="a1">No pages yet.</div>') . '<div class="a2 s dim">Pages stand on their own, outside the post list, calendar and feed. Use them for things like About, Projects or Contact.</div><div class="head act2"><a class="btn" href="' . e(url('/admin/pages/new')) . '">New page</a></div>', '', true));
 }
 /** One editor for posts and pages. */
 function post_edit(int $id, bool $save, string $type): void {
     $isPage = $type === 'page'; $list = url($isPage ? '/admin/pages' : '/admin/posts'); $root = $isPage ? '/' : '/post/';
-    $p = $id ? (row('SELECT * FROM posts WHERE id=? AND type=?', [$id, $type]) ?? fail(404, "That $type does not exist.")) : ['type' => $type, 'title' => '', 'slug' => '', 'body' => '', 'excerpt' => '', 'category_id' => null, 'status' => 'draft', 'sticky' => 0, 'comment_mode' => $isPage ? 'hidden' : 'default', 'show_sig' => 1, 'published_at' => '', 'created_at' => '', 'edited_at' => null];
+    $p = $id ? (row('SELECT * FROM posts WHERE id=? AND type=?', [$id, $type]) ?? fail(404, "That $type does not exist.")) : ['type' => $type, 'title' => '', 'slug' => '', 'body' => '', 'excerpt' => '', 'category_id' => null, 'status' => 'draft', 'sticky' => 0, 'comment_mode' => $isPage ? 'hidden' : 'default', 'show_sig' => 1, 'published_at' => '', 'created_at' => '', 'edited_at' => null, 'template' => 'standard'];
     $tags = $id ? implode(', ', array_column(rows('SELECT name FROM post_tags WHERE post_id=? ORDER BY name', [$id]), 'name')) : '';
     $date = $p['published_at'] !== $p['created_at'] || $p['status'] === 'published' ? fmt($p['published_at'], 'Y-m-d\TH:i') : '';
     $inMenu = $id && in_array("/{$p['slug']}", array_column(nav_items(), 1), true); $err = [];
@@ -220,8 +222,9 @@ function post_edit(int $id, bool $save, string $type): void {
         }
         $title = cut(post('title'), 200); $body = clean_html(post('body')); $pub = post('do') === 'publish'; $wasLive = $id && $p['status'] === 'published' && $p['published_at'] <= now();
         if ($title === '') $err[] = "Give the $type a title.";
-        if ($body === '' && $pub) $err[] = 'Write something before publishing.';
-        $d = ['title' => $title, 'body' => $body, 'excerpt' => cut(post('excerpt'), 500), 'status' => $pub ? 'published' : 'draft', 'comment_mode' => in_array(post('comment_mode'), ['default', 'open', 'closed', 'hidden'], true) ? post('comment_mode') : 'default'];
+        $tpl = $isPage && isset(TEMPLATES[post('template')]) ? post('template') : $p['template'];
+        if ($body === '' && $pub && $tpl === 'standard') $err[] = 'Write something before publishing.';
+        $d = ['title' => $title, 'body' => $body, 'excerpt' => cut(post('excerpt'), 500), 'status' => $pub ? 'published' : 'draft', 'comment_mode' => in_array(post('comment_mode'), ['default', 'open', 'closed', 'hidden'], true) ? post('comment_mode') : 'default', 'template' => $tpl];
         if ($isPage) $d['published_at'] = $p['status'] === 'published' ? $p['published_at'] : ($pub || !$id ? now() : $p['created_at']);
         else {
             $tags = post('tags'); $date = post('date'); $cat = (int)post('category');
@@ -267,8 +270,8 @@ function post_edit(int $id, bool $save, string $type): void {
     $buttons = '<div class="head act2">' . ($isPub ? $pubB . $draftB : $draftB . $pubB) . ($id ? '<a class="btn" target="_blank" href="' . e(url($root . val('SELECT slug FROM posts WHERE id=?', [$id]))) . '">View</a><a class="btn" href="' . e(url("/admin/{$type}s/$id/history")) . '">History' . ($vers ? " ($vers)" : '') . '</a><span class="sp"></span>' . del_btn("this $type, its versions and its comments") : '') . '</div>';
     $fwd = $id ? array_column(rows('SELECT path FROM redirects WHERE post_id=? ORDER BY id DESC', [$id]), 'path') : [];
     $name = $id ? "Edit $type" : ($isPage ? 'New page' : 'Write a post');
-    $h = '<form class="box" id="pf" method="post" data-key="' . $type . '-' . ($id ?: 'new') . '"' . ($clear ? ' data-clear' : '') . '><div class="cat"><h2>' . $name . '</h2></div>' . csrf_field()
-        . '<div class="a2 edt"><label for="f_title"><b>Title</b></label>' . text_in('title', $p['title'], 'maxlength="200" required') . '<label for="body"><b>' . ucfirst($type) . '</b></label><textarea id="body" name="body" rows="22">' . e($p['body']) . '</textarea></div>' . $buttons
+    $h = '<form class="box" id="pf" method="post" data-key="' . $type . '-' . ($id ?: 'new') . '" data-tpl="' . e($p['template']) . '"' . ($clear ? ' data-clear' : '') . '><div class="cat"><h2>' . $name . '</h2></div>' . csrf_field()
+        . '<div class="a2 edt"><label for="f_title"><b>Title</b></label>' . text_in('title', $p['title'], 'maxlength="200" required') . ($isPage ? '<label for="f_template"><b>Template</b></label>' . select_in('template', $p['template'], TEMPLATES) . '<p class="s dim" id="tplh"></p>' : '') . '<label for="body"><b>' . ucfirst($type) . '</b></label><textarea id="body" name="body" rows="22">' . e($p['body']) . '</textarea></div>' . $buttons
         . ($isPage ? field('in_menu', 'Show in the menu bar', bool_in('in_menu', $inMenu), 'Added at the end once the page is published. Rename or reorder it under Menu bar.')
             : field('category', 'Category', select_in('category', (string)$p['category_id'], $cats)) . field('tags', 'Tags', text_in('tags', $tags, 'maxlength="500"'), 'Separate with commas.'))
         . field('comment_mode', 'Comments', select_in('comment_mode', $p['comment_mode'], ['default' => 'Use the site setting', 'open' => 'Open, never close by age', 'closed' => 'Closed, keep existing ones visible', 'hidden' => 'Off, hide them completely']), on('comments_on') ? '' : 'New comments are turned off for the whole site right now.')
@@ -277,7 +280,8 @@ function post_edit(int $id, bool $save, string $type): void {
         . field('slug', 'Address', '<div class="slugr"><span class="s dim">' . e($root) . '</span>' . text_in('slug', $p['slug'], 'maxlength="80"') . '</div>' . ($fwd ? '<p class="s dim">Also forwards here: ' . e(implode(', ', $fwd)) . '</p>' : ''), 'The last part of the link. Made from the title if blank. If you change it, the old address forwards to the new one.')
         . field('excerpt', 'Summary', area_in('excerpt', $p['excerpt'], 2), 'For previews and search engines. Made from the text if blank.') . '</form>';
     $data = ['langs' => LANGS, 'polls' => $polls, 'tags' => array_map(fn($t) => ['tag' => $t['tag'], 'label' => $t['label'], 'opt' => (int)$t['takes_option']], custom_tags()), 'media' => array_map(fn($m) => [url('/uploads/' . $m['file']), $m['original'], (int)$m['width'], (int)$m['height']], rows('SELECT * FROM media ORDER BY id DESC LIMIT 40'))];
-    cp($name, errors($err) . $h . '<script type="application/json" id="edata">' . json_encode($data, JSON_HEX_TAG | JSON_HEX_AMP | JSON_INVALID_UTF8_SUBSTITUTE) . '</script>', ['js' => ['admin.js', 'editor.js'], 'hl' => true, 'crumb' => [['Control panel', url('/admin')], [$isPage ? 'Pages' : 'Posts', $list]]]);
+    $saved = $id ? (string)val('SELECT template FROM posts WHERE id=?', [$id]) : '';
+    cp($name, errors($err) . ($saved === 'downloads' ? entries_box($id) : '') . $h . '<script type="application/json" id="edata">' . json_encode($data, JSON_HEX_TAG | JSON_HEX_AMP | JSON_INVALID_UTF8_SUBSTITUTE) . '</script>', ['js' => ['admin.js', 'editor.js'], 'hl' => true, 'crumb' => [['Control panel', url('/admin')], [$isPage ? 'Pages' : 'Posts', $list]]]);
 }
 
 /* ---- Images ---- */

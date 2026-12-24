@@ -32,6 +32,7 @@ function setting_groups(): array {
         'stats_numbers' => ['bool', 'Comment stats: totals', '1', 'Comments, people, this week and words.'],
         'stats_latest' => ['bool', 'Comment stats: latest reply', '1', 'Who replied last, with a short quote.'],
         'stats_active' => ['bool', 'Comment stats: most active people', '0', 'The four people with the most comments on the post.'],
+        'dl_counts' => ['bool', 'Show how often a file was downloaded', '1', 'On pages with the Downloads template.'],
         'list_size' => ['number', 'Posts per page in the post list', '10', ''],
         'hot_replies' => ['number', 'Replies for an orange "hot" folder', '15', ''],
         'show_online' => ['bool', 'Show the "What\'s going on?" box', '1', ''],
