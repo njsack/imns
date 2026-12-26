@@ -14,6 +14,13 @@ function live(string $a, string $type = 'post'): string {
         now() .
         "'";
 }
+
+/** How many posts readers can see. Several boxes show it, so it is kept. */
+function post_count(): int {
+    static $n = null;
+    return $n ??= (int) val('SELECT COUNT(*) FROM posts p WHERE ' . live('p'));
+}
+
 const POST_COLS =
     'p.*, c.name cat, c.slug cat_slug, (SELECT COUNT(*) FROM comments k ' .
     "WHERE k.post_id=p.id AND k.status='approved') replies";
@@ -75,27 +82,27 @@ function public_route(string $path, string $method): void {
         return;
     }
     if (preg_match('~^/post/([a-z0-9-]+)$~', $path, $m)) {
-        track();
+        visit();
         show_post($m[1]);
         return;
     }
     if (preg_match('~^/category/([a-z0-9-]+)$~', $path, $m)) {
-        track();
+        visit();
         show_list(['cat' => $m[1]]);
         return;
     }
     if (preg_match('~^/tag/([a-z0-9-]+)$~', $path, $m)) {
-        track();
+        visit();
         show_list(['tag' => $m[1]]);
         return;
     }
     match ($path) {
         '/' => (function () {
-            track();
+            visit();
             home();
         })(),
         '/posts' => (function () {
-            track();
+            visit();
             show_list([]);
         })(),
         '/feed.xml' => feed(),
@@ -103,7 +110,7 @@ function public_route(string $path, string $method): void {
         '/robots.txt' => robots(),
         default => preg_match('~^/([a-z0-9-]+)$~', $path, $m)
             ? (function () use ($m) {
-                track();
+                visit();
                 show_page($m[1]);
             })()
             : fail(
@@ -111,6 +118,26 @@ function public_route(string $path, string $method): void {
                 'That page does not exist. It may have been moved or removed.',
             ),
     };
+}
+
+/**
+ * Every page for readers starts here. It notes who is here, and lets the
+ * browser keep the page, so that Back shows it at once. Not when you are logged
+ * in, or when the page may hold the name and email of someone who commented. A
+ * captcha question only works on the page that was opened last.
+ */
+function visit(): void {
+    track();
+    if (
+        !user() &&
+        empty($_SESSION['guest']) &&
+        empty($_SESSION['draft']) &&
+        captcha_type() !== 'question'
+    ) {
+        header('Cache-Control: private, no-cache');
+        header_remove('Pragma');
+        header_remove('Expires');
+    }
 }
 
 /* ---- Pages ---- */
@@ -322,8 +349,7 @@ function post_box(array $p, bool $home): string {
     $u = $us[$p['user_id']] ??= row('SELECT * FROM users WHERE id=?', [
         $p['user_id'],
     ]);
-    static $n = null;
-    $n ??= val('SELECT COUNT(*) FROM posts p WHERE ' . live('p'));
+    $n = post_count();
     $body = $p['body'];
     $more = '';
     if ($home && ($cut = strpos($body, '<hr class="more">')) !== false) {
@@ -448,17 +474,23 @@ function rank(int $n): string {
     return $n >= 20 ? 'Senior member' : ($n >= 5 ? 'Member' : 'New member');
 }
 
+/** The comments readers can see. The stats and the list share them. */
+function post_comments(int $id): array {
+    static $c = [];
+    return $c[$id] ??= rows(
+        "SELECT * FROM comments WHERE post_id=? AND status='approved' " .
+            'ORDER BY id',
+        [$id],
+    );
+}
+
 /** The comments on a post, and the reply form. */
 function comments_box(array $p): string {
     $st = comment_state($p);
     if (!$st['show']) {
         return '';
     }
-    $cs = rows(
-        "SELECT * FROM comments WHERE post_id=? AND status='approved' " .
-            'ORDER BY id',
-        [$p['id']],
-    );
+    $cs = post_comments((int) $p['id']);
     $counts = $cs
         ? array_column(
             rows(
@@ -550,11 +582,7 @@ function comment_stats(array $p, bool $home): string {
     ) {
         return '';
     }
-    $cs = rows(
-        'SELECT id, author, email, user_id, body, created_at FROM ' .
-            "comments WHERE post_id=? AND status='approved' ORDER BY id",
-        [$p['id']],
-    );
+    $cs = post_comments((int) $p['id']);
     $reply = $st['open']
         ? '<a class="btn" href="' . e(post_url($p)) . '#reply">Reply</a>'
         : '';

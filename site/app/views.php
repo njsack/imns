@@ -341,7 +341,7 @@ function side_cats(): string {
         '">' .
         folder($cur === '' ? 'hot' : '') .
         'All posts<span>' .
-        val('SELECT COUNT(*) FROM posts p WHERE ' . live('p')) .
+        post_count() .
         '</span></a>';
     foreach ($r as $c) {
         $h .=
@@ -363,9 +363,11 @@ function side_recent(): string {
     if (!on('comments_show')) {
         return '';
     }
+    // STRAIGHT_JOIN starts with the newest comments. Left to itself the
+    // database reads every comment first.
     $r = rows(
         'SELECT c.id, c.author, c.created_at, p.title, p.slug, p.type ' .
-            'FROM comments c JOIN posts p ON p.id=c.post_id WHERE ' .
+            'FROM comments c STRAIGHT_JOIN posts p ON p.id=c.post_id WHERE ' .
             "c.status='approved' AND p.comment_mode<>'hidden' AND " .
             live('p', '') .
             ' ORDER BY c.created_at DESC, c.id DESC LIMIT 5',
@@ -657,13 +659,23 @@ function crawler(string $ua): string {
 }
 
 /**
- * Notes who is here. A crawler takes one row however many addresses it uses.
+ * Notes who is here, at most once a minute for the same reader. A crawler takes
+ * one row however many addresses it uses.
  */
 function track(): void {
     $bot = user() ? '' : crawler($_SERVER['HTTP_USER_AGENT'] ?? '');
+    $who = $bot !== '' ? hash('sha256', "bot|$bot") : visitor('online');
+    $uid = user()['id'] ?? null;
+    $was = row('SELECT user_id FROM online WHERE visitor=? AND seen>?', [
+        $who,
+        now(-60),
+    ]);
+    if ($was && $was['user_id'] === $uid) {
+        return;
+    }
     q('REPLACE INTO online (visitor, user_id, seen, bot) VALUES (?,?,?,?)', [
-        $bot !== '' ? hash('sha256', "bot|$bot") : visitor('online'),
-        user()['id'] ?? null,
+        $who,
+        $uid,
         now(),
         $bot,
     ]);
@@ -814,15 +826,13 @@ function online_box(): string {
         save_setting('online_max', (string) $n);
         save_setting('online_max_at', now());
     }
-    $pc = val('SELECT COUNT(*) FROM posts p WHERE ' . live('p'));
+    $pc = post_count();
     $cc = val("SELECT COUNT(*) FROM comments WHERE status='approved'");
-    $who = val(
-        'SELECT COUNT(DISTINCT author) FROM comments WHERE ' .
-            "status='approved' AND user_id IS NULL",
-    );
-    $new = val(
-        "SELECT author FROM comments WHERE status='approved' AND " .
-            'user_id IS NULL GROUP BY author ORDER BY MIN(id) DESC LIMIT 1',
+    // the newest commenter, and how many there are
+    $new = row(
+        'SELECT author, COUNT(*) OVER () n FROM comments WHERE ' .
+            "status='approved' AND user_id IS NULL GROUP BY author " .
+            'ORDER BY MIN(id) DESC LIMIT 1',
     );
     $s = fn($n, $w) => number_format((int) $n) .
         " $w" .
@@ -858,9 +868,11 @@ function online_box(): string {
         ', Comments: ' .
         number_format((int) $cc) .
         ', Commenters: ' .
-        number_format((int) $who) .
+        number_format((int) ($new['n'] ?? 0)) .
         ($new
-            ? '<br>Welcome to our newest commenter, <b>' . e($new) . '</b>'
+            ? '<br>Welcome to our newest commenter, <b>' .
+                e($new['author']) .
+                '</b>'
             : '') .
         '</div></div></section>';
 }

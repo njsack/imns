@@ -69,11 +69,14 @@ $path = '/' . trim(substr($path, strlen(base())), '/');
 
 $installed = false;
 if (config()) {
-    $installed =
-        (bool) val(
-            'SELECT COUNT(*) FROM information_schema.tables WHERE ' .
-                "table_schema=DATABASE() AND table_name='users'",
-        ) && val('SELECT COUNT(*) FROM users');
+    try {
+        $installed = (bool) val('SELECT 1 FROM users LIMIT 1');
+    } catch (PDOException $x) {
+        // 42S02: no such table, so this is a new blog
+        if ($x->getCode() !== '42S02') {
+            throw $x;
+        }
+    }
 }
 if (!$installed) {
     require __DIR__ . '/install.php';

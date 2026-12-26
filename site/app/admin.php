@@ -1727,6 +1727,22 @@ function editor_upload(): never {
     json_out($r);
 }
 
+/**
+ * File name => the number of posts and pages that show it. Reads the posts
+ * once, not once per image.
+ */
+function image_uses(): array {
+    $n = [];
+    $r = q("SELECT body FROM posts WHERE body LIKE '%/uploads/%'");
+    while (($b = $r->fetchColumn()) !== false) {
+        preg_match_all('~/uploads/([\w-]+\.\w+)~', $b, $m);
+        foreach (array_unique($m[1]) as $f) {
+            $n[$f] = ($n[$f] ?? 0) + 1;
+        }
+    }
+    return $n;
+}
+
 /** The image library. */
 function media_page(bool $w): void {
     if ($w) {
@@ -1752,6 +1768,7 @@ function media_page(bool $w): void {
     $pages = max(1, (int) ceil($t / 24));
     $pg = max(1, min($pages, (int) get('page')));
     $h = '';
+    $uses = image_uses();
     foreach (
         rows(
             'SELECT * FROM media ORDER BY id DESC LIMIT 24 OFFSET ' .
@@ -1760,9 +1777,7 @@ function media_page(bool $w): void {
         as $m
     ) {
         $u = url('/uploads/' . $m['file']);
-        $used = (int) val('SELECT COUNT(*) FROM posts WHERE body LIKE ?', [
-            '%' . $m['file'] . '%',
-        ]);
+        $used = $uses[$m['file']] ?? 0;
         $h .=
             '<div class="a1 med"><a href="' .
             e($u) .
