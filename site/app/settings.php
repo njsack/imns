@@ -48,9 +48,15 @@ function setting_groups(): array {
         'comment_gravatar' => ['bool', 'Show Gravatars for commenters', '1', "Sends a hash of the commenter's email to gravatar.com when the page loads."],
         'close_days' => ['number', 'Close comments after this many days', '0', '0 keeps them open.'],
         'max_length' => ['number', 'Longest comment, in characters', '5000', ''],
-        'max_links' => ['number', 'Hold a comment with more links than', '2', ''],
         'flood_seconds' => ['number', 'Seconds between comments from one address', '30', ''],
+    ]],
+    'spam' => ['Spam filter', [
+        'spam_level' => ['select', 'Filter', 'normal', 'Scores every comment from a reader. Clear spam goes to the Spam tab, doubtful comments wait for you, and nothing is deleted.', ['off' => 'Off', 'low' => 'Careful: only very clear spam', 'normal' => 'Normal', 'high' => 'Strict']],
+        'max_links' => ['number', 'Hold a comment with more links than', '2', ''],
         'blocked_words' => ['area', 'Send to spam if it contains', '', 'One word, phrase, email or IP address per line.'],
+        'sfs' => ['bool', 'Ask StopForumSpam', '0', "A free list of known spammers. Sends the reader's IP address and a scrambled form of their email. Readers are told so below the comment form."],
+        'akismet' => ['bool', 'Ask Akismet', '0', "Judges the text itself. Sends the comment, name, email, browser and IP address, and your corrections when it was wrong. Readers are told so below the comment form."],
+        'akismet_key' => ['secret', 'Akismet key', '', 'From akismet.com. You choose the price for a personal blog without ads. Stored encrypted. Leave blank to keep the current one.'],
     ]],
     'captcha' => ['Captcha', [
         'captcha' => ['select', 'Captcha for comments', 'image', 'You never see it while logged in. A hidden trap field and a minimum typing time are always active.', $show],

@@ -35,6 +35,7 @@ See it live at [imns.dev](https://imns.dev), or [try it on your own machine](#qu
 
 **Readers**
 - Comments with quotes, BB codes and a preview. No account needed
+- A spam filter that shows its reasons and learns from what you approve and mark as spam, with StopForumSpam and Akismet as options
 - Approval, blocked words, limits and a choice of captchas, including ones that call no outside service
 - Email when someone replies, only after the reader confirms
 
@@ -172,6 +173,7 @@ app/content.php     HTML clean-up, BB codes, avatars
 app/views.php       page frame, sidebar boxes, notice
 app/headers.php     built-in header artwork
 app/captcha.php     captcha types
+app/spam.php        spam filter
 app/history.php     versions of posts and pages, redirects
 app/twofactor.php   two-factor login
 app/login.php       staying logged in, external login

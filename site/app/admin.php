@@ -32,7 +32,7 @@ function json_out(array $d): never { header('Content-Type: application/json'); e
 function cp(string $title, string $main, array $o = []): void {
     $pend = (int)val("SELECT COUNT(*) FROM comments WHERE status='pending'");
     $menu = ['Content' => ['' => 'Dashboard', 'posts/new' => 'Write a post', 'posts' => 'Posts', 'pages' => 'Pages', 'categories' => 'Categories', 'media' => 'Images', 'files' => 'Files', 'polls' => 'Polls'],
-        'Community' => ['comments' => 'Comments' . ($pend ? " ($pend)" : ''), 'settings/comments' => 'Comment options', 'settings/captcha' => 'Captcha'],
+        'Community' => ['comments' => 'Comments' . ($pend ? " ($pend)" : ''), 'settings/comments' => 'Comment options', 'settings/spam' => 'Spam filter', 'settings/captcha' => 'Captcha'],
         'Site options' => ['settings/general' => 'General', 'menu' => 'Menu bar', 'widgets' => 'Sidebar', 'settings/layout' => 'Layout and style', 'settings/feeds' => 'Feed and search engines', 'settings/email' => 'Email', 'redirects' => 'Redirects', 'bbcodes' => 'BB codes'],
         'You' => ['profile' => 'Profile and avatar', 'security' => 'Two-factor login', 'settings/login' => 'Login options']];
     $here = trim(substr($GLOBALS['path'], 6), '/'); if ($here === 'settings') $here = 'settings/general';
@@ -126,6 +126,7 @@ function remove_sample(): never {
 function settings_page(string $g, bool $save): void {
     [$title, $fields] = setting_groups()[$g]; $err = [];
     if ($save && post('do') === 'test' && $g === 'email') { mail_test(); redirect(url('/admin/settings/email')); }
+    if ($save && $g === 'spam' && in_array(post('do'), ['forget', 'try'], true)) spam_action(post('do'));
     if ($save && post('do') === 'test') { $r = captcha_ok(); flash($r === true ? 'Captcha passed. It works.' : $r, $r === true ? 'ok' : 'warn'); redirect(url("/admin/settings/$g")); }
     if ($save) {
         $new = [];
@@ -150,6 +151,7 @@ function settings_page(string $g, bool $save): void {
             if ($k === 'mail_from' && $v !== '' && !filter_var($v, FILTER_VALIDATE_EMAIL)) { $err[] = 'The "Send from" address is not valid.'; continue; }
             if ($k === 'smtp_host' && $v !== '' && !preg_match('/^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$/i', $v)) { $err[] = 'The mail server is only a name, such as smtp.example.com, without https:// or a port.'; continue; }
             if ($k === 'smtp_port' && ((int)$v < 1 || (int)$v > 65535)) { $err[] = 'The port must be between 1 and 65535.'; continue; }
+            if ($k === 'akismet_key') { [$code, $b] = akismet('verify-key', [], $v); if ($code === 200 && $b === 'invalid') { $err[] = 'Akismet does not know that key. Check it and try again.'; continue; } if ($b !== 'valid') $err[] = 'The key was saved, but Akismet could not be reached to check it.'; $v = seal($v); }
             if ($k === 'smtp_pass') $v = seal((string)$_POST[$k]);
             $new[$k] = $v;
         }
@@ -158,6 +160,7 @@ function settings_page(string $g, bool $save): void {
             unset($new['auth_mode'], $new['auth_user']);
         }
         if ($g === 'email' && setting('smtp_pass') !== '' && !isset($new['smtp_pass']) && isset($new['smtp_host']) && $new['smtp_host'] !== setting('smtp_host')) { $new['smtp_pass'] = ''; if ($new['smtp_host'] !== '' && $new['smtp_user'] !== '') $err[] = 'The mail server changed, so enter its password. The old one is not sent to a new server.'; }
+        if ($g === 'spam' && ($new['akismet'] ?? '0') === '1' && ($new['akismet_key'] ?? setting('akismet_key')) === '') { $err[] = 'Akismet stays off until it has a key that works.'; $new['akismet'] = '0'; }
         if ($g === 'email' && ($new['mail_mode'] ?? 'off') !== 'off') {
             if ($new['mail_mode'] === 'smtp' && ($new['smtp_host'] ?? '') === '') $err[] = 'Email stays off until you pick a provider or fill in the mail server.';
             if (($new['mail_from'] ?? '') === '') $err[] = 'Email stays off until you fill in "Send from".';
@@ -186,6 +189,7 @@ function settings_page(string $g, bool $save): void {
     if ($g === 'login' && config('auth') === 'internal') $h = '<div class="a1"><b>config.php keeps the IMNS login on.</b> Remove the auth line there to use external login.</div>' . $h;
     $out = errors($err) . form($title, $h, 'Save changes', '', true);
     if ($g === 'email') $out .= mail_panel();
+    if ($g === 'spam') $out .= spam_panel();
     if ($g === 'captcha') $out .= '<form class="box" method="post"><div class="cat"><h2>Try it</h2></div>' . csrf_field() . '<input type="hidden" name="do" value="test"><div class="a1">' . (captcha_type() === 'none' ? 'No captcha is active.' : captcha_field() . '<button class="btn">Test this captcha</button>') . '</div></form>';
     cp($title, $out, $g === 'layout' ? ['heads' => true] : []);
 }
@@ -383,6 +387,7 @@ function comments_page(bool $w): void {
         else {
             $in = implode(',', $ids);
             if ($do === 'delete') q("DELETE FROM comments WHERE id IN ($in)"); elseif (isset($tabs[$do])) q("UPDATE comments SET status=? WHERE id IN ($in)", [$do]);
+            if (isset($tabs[$do])) spam_decide($ids, $do);
             if ($do === 'approved') comments_approved($ids);
             flash(count($ids) . ' comment' . (count($ids) === 1 ? '' : 's') . ' updated.');
         }
@@ -391,10 +396,10 @@ function comments_page(bool $w): void {
     $n = array_column(rows('SELECT status, COUNT(*) n FROM comments GROUP BY status'), 'n', 'status');
     $pages = max(1, (int)ceil(($n[$st] ?? 0) / 25)); $pg = max(1, min($pages, (int)get('page')));
     $h = '<div class="tabs">'; foreach ($tabs as $k => $l) $h .= '<a href="' . e(url('/admin/comments', ['status' => $k])) . '"' . ($k === $st ? ' aria-current="page"' : '') . ">$l (" . ($n[$k] ?? 0) . ')</a>'; $h .= '</div>';
-    $r = rows('SELECT c.*, p.title, p.slug, p.type FROM comments c JOIN posts p ON p.id=c.post_id WHERE c.status=? ORDER BY c.id DESC LIMIT 25 OFFSET ' . ($pg - 1) * 25, [$st]);
-    foreach ($r as $c) $h .= '<div class="a1 crow"><input type="checkbox" name="id[]" value="' . $c['id'] . '" aria-label="Select comment by ' . e($c['author']) . '"><div><small><b>' . e($c['author']) . '</b> ' . e($c['email']) . ' <span class="dim">' . e($c['ip']) . '</span><br>on <a href="' . e(post_url($c)) . ($st === 'approved' ? '#c' . $c['id'] : '') . '">' . e($c['title']) . '</a>, ' . e(when($c['created_at'])) . ' - <a href="' . e(url('/admin/comments/' . $c['id'])) . '">Edit</a></small>' . render_comment($c['body']) . '</div></div>';
+    $r = rows('SELECT c.*, p.title, p.slug, p.type, s.learned FROM comments c JOIN posts p ON p.id=c.post_id LEFT JOIN spam_seen s ON s.comment_id=c.id WHERE c.status=? ORDER BY c.id DESC LIMIT 25 OFFSET ' . ($pg - 1) * 25, [$st]);
+    foreach ($r as $c) $h .= '<div class="a1 crow"><input type="checkbox" name="id[]" value="' . $c['id'] . '" aria-label="Select comment by ' . e($c['author']) . '"><div><small><b>' . e($c['author']) . '</b> ' . e($c['email']) . ' <span class="dim">' . e($c['ip']) . '</span><br>on <a href="' . e(post_url($c)) . ($st === 'approved' ? '#c' . $c['id'] : '') . '">' . e($c['title']) . '</a>, ' . e(when($c['created_at'])) . ' - <a href="' . e(url('/admin/comments/' . $c['id'])) . '">Edit</a>' . (($n1 = trim(spam_note($c) . ($st === 'spam' && $c['learned'] === 'spam' ? ' (confirmed)' : ''))) !== '' && ($st !== 'approved' || $c['score'] > 0) ? '<br><span class="dim">' . e($n1) . '</span>' : '') . '</small>' . render_comment($c['body']) . '</div></div>';
     if (!$r) $h .= '<div class="a1">Nothing here.</div>';
-    else { $h .= '<div class="head act2"><label class="s"><input type="checkbox" data-all> Select all</label>'; foreach (['approved' => 'Approve', 'pending' => 'Hold', 'spam' => 'Spam'] as $k => $l) if ($k !== $st) $h .= "<button class=\"btn\" name=\"do\" value=\"$k\">$l</button>"; $h .= '<span class="sp"></span>' . del_btn('the selected comments') . '</div>'; }
+    else { $h .= '<div class="head act2"><label class="s"><input type="checkbox" data-all> Select all</label>'; foreach (['approved' => 'Approve', 'pending' => 'Hold', 'spam' => $st === 'spam' ? 'Confirm as spam' : 'Spam'] as $k => $l) if ($k !== $st || $k === 'spam') $h .= "<button class=\"btn\" name=\"do\" value=\"$k\">$l</button>"; $h .= '<span class="sp"></span>' . del_btn('the selected comments') . '</div>'; }
     cp('Comments', '<form class="box" method="post" action="' . e(url('/admin/comments', ['status' => $st])) . '"><div class="cat"><h2>Comments</h2></div>' . csrf_field() . $h . ($pages > 1 ? '<div class="a2 foot"><span></span>' . pager($pg, $pages, fn($n) => url('/admin/comments', ['status' => $st, 'page' => $n])) . '</div>' : '') . '</form>');
 }
 function comment_edit(int $id, bool $w): void {
@@ -402,9 +407,11 @@ function comment_edit(int $id, bool $w): void {
     if ($w) {
         if (post('do') === 'delete') { q('DELETE FROM comments WHERE id=?', [$id]); flash('Comment deleted.'); redirect(url('/admin/comments')); }
         if (post('author') === '' || post('body') === '') $err[] = 'The name and message cannot be blank.';
-        else { update('comments', $id, ['author' => cut(post('author'), 40), 'email' => cut(post('email'), 190), 'body' => cut(post('body'), 60000), 'status' => in_array(post('status'), ['pending', 'approved', 'spam'], true) ? post('status') : $c['status']]); comments_approved([$id]); flash('Comment saved.'); redirect(url('/admin/comments')); }
+        else { $to = in_array(post('status'), ['pending', 'approved', 'spam'], true) ? post('status') : $c['status']; $same = $c['body'] === cut(post('body'), 60000) && $c['author'] === cut(post('author'), 40);
+            if ($same) spam_decide([$id], $to); else spam_teach($c, ''); // the filter learns what the reader wrote, not what you made of it
+            update('comments', $id, ['author' => cut(post('author'), 40), 'email' => cut(post('email'), 190), 'body' => cut(post('body'), 60000), 'status' => $to]); comments_approved([$id]); flash('Comment saved.'); redirect(url('/admin/comments')); }
     }
-    cp('Edit comment', errors($err) . form('Comment on ' . $c['title'], field('author', 'Name', text_in('author', $c['author'], 'maxlength="40"')) . field('email', 'Email', text_in('email', $c['email'], 'type="email"')) . field('status', 'Status', select_in('status', $c['status'], ['approved' => 'Approved', 'pending' => 'Waiting for approval', 'spam' => 'Spam'])) . field('body', 'Message', area_in('body', $c['body'], 8), 'BB codes work here.') . field('ip', 'Sent from', '<span id="f_ip">' . e($c['ip'] ?: 'unknown') . ', ' . e(when($c['created_at'])) . '</span>'), 'Save', '<span class="sp"></span>' . del_btn('this comment')));
+    cp('Edit comment', errors($err) . form('Comment on ' . $c['title'], field('author', 'Name', text_in('author', $c['author'], 'maxlength="40"')) . field('email', 'Email', text_in('email', $c['email'], 'type="email"')) . field('status', 'Status', select_in('status', $c['status'], ['approved' => 'Approved', 'pending' => 'Waiting for approval', 'spam' => 'Spam'])) . field('body', 'Message', area_in('body', $c['body'], 8), 'BB codes work here.') . field('ip', 'Sent from', '<span id="f_ip">' . e($c['ip'] ?: 'unknown') . ', ' . e(when($c['created_at'])) . '</span>') . ($c['score'] === null ? '' : field('why', 'Spam filter', '<span id="f_why">' . e(spam_note($c)) . '</span>', 'Saving this comment as Approved or Spam teaches the filter.')), 'Save', '<span class="sp"></span>' . del_btn('this comment')));
 }
 
 /* ---- Polls ---- */
