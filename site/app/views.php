@@ -68,7 +68,7 @@ function page(string $title, string $main, array $o = []): void {
 </header>
 <nav class="<?= menu_class() . (!$admin && on('menu_sticky') ? ' stick' : '') ?>" aria-label="<?= $admin ? 'Control panel' : 'Main' ?>"><?php
     if ($admin) echo $o['tabs'];
-    else { echo '<div class="ml">'; $items = nav_items(); [$cur, $as] = nav_here($items); foreach ($items as $i => [$l, $h, $new]) echo '<a' . ($i === $cur ? " aria-current=\"$as\"" : '') . ' href=""' . e($h[0] === '#' ? (($o['side'] ?? true) === false ? url('/') . $h : $h) : safe_link($h)) . '"' . ($new ? ' target="_blank" rel="noopener"' : '') . '>' . e($l) . '</a>'; echo '</div>'; if (on('menu_search')) echo '<form class="mq" action="' . e(url('/posts')) . '" role="search"><input name="q" type="search" value="' . e($q) . '" placeholder="Search posts" aria-label="Search posts"><button class="btn">Go</button></form>'; }
+    else { echo '<div class="ml">'; $items = nav_items(); [$cur, $as] = nav_here($items); foreach ($items as $i => [$l, $h, $new]) echo '<a' . ($i === $cur ? " aria-current=\"$as\"" : '') . ' href="' . e($h[0] === '#' ? (($o['side'] ?? true) === false ? url('/') . $h : $h) : safe_link($h)) . '"' . ($new ? ' target="_blank" rel="noopener"' : '') . '>' . e($l) . '</a>'; echo '</div>'; if (on('menu_search')) echo '<form class="mq" action="' . e(url('/posts')) . '" role="search"><input name="q" type="search" value="' . e($q) . '" placeholder="Search posts" aria-label="Search posts"><button class="btn">Go</button></form>'; }
     ?></nav>
 <?php if ($flash): foreach ($flash as [$k, $m]): ?><div class="box msg <?= e($k) ?>" role="status"><div class="a1"><?= e($m) ?></div></div>
 <?php endforeach; endif ?>
