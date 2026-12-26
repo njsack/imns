@@ -1,4 +1,5 @@
-# Web server settings for the built-in Caddy (compose.web.yaml and compose.local.yaml).
+# Web server settings for the built-in Caddy (compose.web.yaml and
+# compose.local.yaml).
 # Running your own? Start from Caddyfile.example.
 {$IMNS_HOSTS} {
 	log
@@ -39,7 +40,8 @@
 
 		handle /uploads/* {
 			header Cache-Control "public, max-age=2592000"
-			header Content-Security-Policy "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'"
+			header Content-Security-Policy \
+				"default-src 'none'; img-src 'self'; style-src 'unsafe-inline'"
 			file_server
 		}
 

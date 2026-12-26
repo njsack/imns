@@ -1,4 +1,5 @@
-# The built-in web server for this machine only, at http://localhost:8080. setup.sh turns this on when you only try IMNS out.
+# The built-in web server for this machine only, at
+# http://localhost:8080. setup.sh turns this on when you only try IMNS out.
 services:
   web:
     image: docker.io/library/caddy:2-alpine
