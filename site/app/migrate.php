@@ -6,7 +6,7 @@ declare(strict_types=1);
  * Database changes since 1.0. boot.php runs the missing ones by itself after an
  * update; each step can safely run twice.
  */
-const DB_VERSION = 10;
+const DB_VERSION = 11;
 /** Does the table have this column? Lets a step run twice. */
 function has_column(string $t, string $c): bool {
     return (bool) val(
@@ -14,6 +14,19 @@ function has_column(string $t, string $c): bool {
             'table_schema=DATABASE() AND table_name=? AND column_name=?',
         [$t, $c],
     );
+}
+
+/** Adds an index, unless it is there. */
+function add_key(string $t, string $name, string $cols): void {
+    if (
+        !val(
+            'SELECT COUNT(*) FROM information_schema.statistics WHERE ' .
+                'table_schema=DATABASE() AND table_name=? AND index_name=?',
+            [$t, $name],
+        )
+    ) {
+        db()->exec("ALTER TABLE $t ADD KEY $name ($cols)");
+    }
 }
 
 /** Brings an older database up to date. */
@@ -329,6 +342,13 @@ function migrate(): void {
         ) {
             spam_teach($c, $c['status'] === 'spam' ? 'spam' : 'ham');
         }
+    }
+    if ($from < 11) {
+        // 2.4: indexes for the counts and lists in the sidebar and at the
+        // bottom of every page
+        add_key('comments', 'recent', 'status, created_at');
+        add_key('comments', 'person', 'status, author, user_id');
+        add_key('posts', 'kind', 'type, status, published_at');
     }
     save_setting('db_version', (string) DB_VERSION);
     q("SELECT RELEASE_LOCK('imns_migrate')")->fetchAll();

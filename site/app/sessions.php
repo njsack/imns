@@ -11,11 +11,15 @@ declare(strict_types=1);
 
 // seconds without a visit; logins last longer, see login.php
 const SESSION_LIFE = 7200;
+// seconds before an unchanged session is written again
+const SESSION_REST = 300;
 
 final class DbSessions implements
     SessionHandlerInterface,
     SessionUpdateTimestampHandlerInterface {
     private string $lock = '';
+    // the session that was read, and when it was last written
+    private array $was = ['', ''];
     private function key(string $id): string {
         return hash('sha256', $id);
     }
@@ -33,11 +37,12 @@ final class DbSessions implements
         if (val('SELECT GET_LOCK(?, 15)', [$lock])) {
             $this->lock = $lock;
         }
-        return (string) (val(
-            'SELECT data FROM sessions WHERE id=? AND seen_at>?',
+        $r = row(
+            'SELECT data, seen_at FROM sessions WHERE id=? AND seen_at>?',
             [$this->key($id), now(-SESSION_LIFE)],
-        ) ?:
-        '');
+        );
+        $this->was = $r ? [$id, $r['seen_at']] : ['', ''];
+        return $r['data'] ?? '';
     }
     public function write(string $id, string $data): bool {
         q('REPLACE INTO sessions (id, data, seen_at) VALUES (?,?,?)', [
@@ -47,7 +52,11 @@ final class DbSessions implements
         ]);
         return true;
     }
+    /** PHP calls this instead of write() when the session did not change. */
     public function updateTimestamp(string $id, string $data): bool {
+        if ($this->was[0] === $id && $this->was[1] > now(-SESSION_REST)) {
+            return true;
+        }
         return $this->write($id, $data);
     }
     public function validateId(string $id): bool {

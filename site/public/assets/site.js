@@ -123,16 +123,19 @@
     s.async = true;
     document.head.append(s);
   });
-  all(
-    '[data-newcap]',
-    b =>
-      (b.onclick = () => {
-        const i = b.parentNode.querySelector('img');
-        i.src = i.src.replace(/\?.*/, '') + '?r=' + Math.random();
-        $('cap').value = '';
-        $('cap').focus();
-      }),
-  );
+  all('[data-newcap]', b => {
+    const fresh = () => {
+      const i = b.parentNode.querySelector('img');
+      i.src = i.src.replace(/\?.*/, '') + '?r=' + Math.random();
+      $('cap').value = '';
+    };
+    b.onclick = () => {
+      fresh();
+      $('cap').focus();
+    };
+    // Back can show a page the browser kept, but its letters no longer count
+    addEventListener('pageshow', e => e.persisted && fresh());
+  });
   // Notice: the server leaves it out while the cookie matches the current
   // message
   all('[data-notice]', b => {

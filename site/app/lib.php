@@ -4,7 +4,7 @@
 declare(strict_types=1);
 /* Core helpers: database, settings, sessions, URLs, dates. */
 
-const IMNS_VERSION = '2.3.2';
+const IMNS_VERSION = '2.4.0';
 define('ROOT', dirname(__DIR__));
 define('CONFIG_FILE', ROOT . '/config.php');
 define('UPLOADS', ROOT . '/public/uploads');
