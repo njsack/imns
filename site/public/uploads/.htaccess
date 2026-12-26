@@ -1,3 +1,4 @@
+# Apache: uploads are only ever sent, never run.
 Options -Indexes -ExecCGI
 <FilesMatch "\.(php|phar|phtml|php\d)$">
   Require all denied

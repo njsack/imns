@@ -1,3 +1,4 @@
+# PHP and the database. setup.sh adds a web server to this, see compose.web.yaml and compose.local.yaml.
 name: imns
 
 x-common: &common

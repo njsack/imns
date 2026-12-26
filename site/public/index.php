@@ -1,5 +1,8 @@
 <?php
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 njsack
 declare(strict_types=1);
+/* The only file the web server runs. Everything else is in ../app. */
 // Let "php -S" serve static files itself during local development.
 if (PHP_SAPI === 'cli-server') {
     $f = realpath(__DIR__ . rawurldecode((string)parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH)));

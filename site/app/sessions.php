@@ -1,4 +1,6 @@
 <?php
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 njsack
 declare(strict_types=1);
 /* Visitor sessions live in the database. PHP's own files sit in 16 MB of memory in production, which a few thousand bots can fill.
    The id is stored hashed, so a copy of the database cannot be used to take over a session. */

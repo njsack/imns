@@ -1,7 +1,10 @@
 <?php
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 njsack
 declare(strict_types=1);
 /* The control panel. Every page here needs a login. */
 
+/** Opens the right control panel page. Sends you to the login form first when needed. */
 function admin_route(string $p, string $method): void {
     if ($p === 'login' && external_auth()) redirect(url('/admin'));
     if ($p === 'login') { login_page($method); return; }
@@ -27,8 +30,10 @@ function admin_route(string $p, string $method): void {
         $p === 'media' => media_page($w), $p === 'bbcodes' => tags_page(), $a === 'bbcodes' && ($b === 'new' || ctype_digit($b)) => tag_edit((int)$b, $w),
         $p === 'profile' => profile_page($w), default => fail(404, 'That control panel page does not exist.') };
 }
+/** Answers the editor and other scripts with JSON, then stops. */
 function json_out(array $d): never { header('Content-Type: application/json'); exit(json_encode($d, JSON_INVALID_UTF8_SUBSTITUTE)); }
 
+/** The frame of every control panel page: tabs across the top, the pages of the current tab at the side. New pages go in $menu. */
 function cp(string $title, string $main, array $o = []): void {
     $pend = (int)val("SELECT COUNT(*) FROM comments WHERE status='pending'");
     $menu = ['Content' => ['' => 'Dashboard', 'posts/new' => 'Write a post', 'posts' => 'Posts', 'pages' => 'Pages', 'categories' => 'Categories', 'media' => 'Images', 'files' => 'Files', 'polls' => 'Polls'],
@@ -47,10 +52,15 @@ function cp(string $title, string $main, array $o = []): void {
 }
 
 /* ---- Form helpers ---- */
+/** One row of a form: label and help on the left, the input on the right. */
 function field(string $k, string $label, string $input, string $help = ''): string { return '<div class="f"><div class="a2"><label for="f_' . $k . '"><b>' . e($label) . '</b></label>' . ($help !== '' ? '<p class="s dim">' . e($help) . '</p>' : '') . "</div><div class=\"a1\">$input</div></div>"; }
+/** A one-line text input. $x adds attributes, such as a type or a length limit. */
 function text_in(string $k, ?string $v, string $x = 'maxlength="190"'): string { return '<input id="f_' . $k . '" name="' . $k . '" value="' . e($v) . "\" $x>"; }
+/** A larger text input. */
 function area_in(string $k, ?string $v, int $rows = 4): string { return '<textarea id="f_' . $k . '" name="' . $k . "\" rows=\"$rows\">" . e($v) . '</textarea>'; }
+/** A drop-down list. $o is value => label. */
 function select_in(string $k, ?string $v, array $o): string { $h = ''; foreach ($o as $a => $b) $h .= '<option value="' . e($a) . '"' . ((string)$a === (string)$v ? ' selected' : '') . '>' . e($b) . '</option>'; return '<select id="f_' . $k . '" name="' . $k . "\">$h</select>"; }
+/** A Yes or No choice. */
 function bool_in(string $k, bool $v): string { return '<label class="yn"><input type="radio" id="f_' . $k . '" name="' . $k . '" value="1"' . ($v ? ' checked' : '') . '> Yes</label><label class="yn"><input type="radio" name="' . $k . '" value="0"' . ($v ? '' : ' checked') . '> No</label>'; }
 /** Pick a header from small working copies of it. */
 function header_in(string $k, string $v, array $o): string {
@@ -63,13 +73,17 @@ function menu_in(string $k, string $v, array $o): string {
     $h = ''; foreach ($o as $a => $n) $h .= '<label class="hopt"><span class="mv2" aria-hidden="true"><span class="menu m-' . e($a) . '"><span class="ml"><a>Home</a><a aria-current="page">Posts</a><a>About</a></span></span></span><span><input type="radio"' . ($a === array_key_first($o) ? ' id="f_' . $k . '"' : '') . ' name="' . $k . '" value="' . e($a) . '"' . ($a === $v ? ' checked' : '') . '> ' . e($n) . '</span></label>';
     return "<div class=\"hpick\">$h</div>";
 }
+/** A whole form in a box, with the CSRF token. $extra goes next to the button, $files allows uploads. */
 function form(string $title, string $fields, string $button = 'Save', string $extra = '', bool $files = false): string {
     return '<form class="box" method="post"' . ($files ? ' enctype="multipart/form-data"' : '') . '><div class="cat"><h2>' . e($title) . '</h2></div>' . csrf_field() . $fields . '<div class="head act2"><button class="btn">' . e($button) . '</button>' . $extra . '</div></form>';
 }
+/** A Delete button that asks first. admin.js shows the question. */
 function del_btn(string $what): string { return '<button class="btn red" name="do" value="delete" data-sure="Delete ' . e($what) . '? This cannot be undone.">Delete</button>'; }
+/** The list of things to fix, shown above a form. */
 function errors(array $e): string { return $e ? '<div class="box msg warn" role="alert"><div class="a1">' . implode('<br>', array_map('e', $e)) . '</div></div>' : ''; }
 
 /* ---- Login ---- */
+/** The login form, and the second step when two-factor login is on. Five wrong tries lock out an address for 15 minutes. */
 function login_page(string $method): void {
     if (user()) redirect(url('/admin'));
     $err = []; if (get('restart') === '1') unset($_SESSION['twofa']);
@@ -102,6 +116,7 @@ function login_page(string $method): void {
 }
 
 /* ---- Dashboard ---- */
+/** The first page: counts, comments that wait, warnings about the setup and server details. */
 function dash(): void {
     $n = fn($s) => number_format((int)val($s)); $live = live('p');
     $tiles = [['Published', $n("SELECT COUNT(*) FROM posts p WHERE $live"), '/admin/posts?status=published'], ['Scheduled', $n("SELECT COUNT(*) FROM posts WHERE type='post' AND status='published' AND published_at>'" . now() . "'"), '/admin/posts?status=scheduled'], ['Drafts', $n("SELECT COUNT(*) FROM posts WHERE type='post' AND status='draft'"), '/admin/posts?status=draft'], ['Waiting for approval', $n("SELECT COUNT(*) FROM comments WHERE status='pending'"), '/admin/comments?status=pending'], ['Comments', $n("SELECT COUNT(*) FROM comments WHERE status='approved'"), '/admin/comments?status=approved'], ['Post views', $n('SELECT COALESCE(SUM(views),0) FROM posts'), '/admin/posts']];
@@ -122,6 +137,7 @@ function dash(): void {
     $out .= box('Server', ($warn ? '<div class="a1 warnlist">' . implode('<br>', array_map('e', $warn)) . '</div>' : '') . '<div class="a1 s">' . implode('<br>', array_map(fn($k, $v) => e($k) . ': <b>' . e($v) . '</b>', array_keys($info), $info)) . '</div>', '', true);
     cp('Dashboard', $out);
 }
+/** Deletes the sample posts and poll that the installer added. */
 function remove_sample(): never {
     foreach (array_filter(explode(',', setting('sample_posts'))) as $id) q('DELETE FROM posts WHERE id=?', [(int)$id]);
     q('DELETE FROM polls WHERE id=?', [(int)setting('sample_poll')]);
@@ -129,6 +145,7 @@ function remove_sample(): never {
 }
 
 /* ---- Settings ---- */
+/** Turns the options from settings.php into form rows. */
 function setting_fields(array $fields): string {
     $h = '';
     foreach ($fields as $k => $f) {
@@ -143,6 +160,7 @@ function setting_fields(array $fields): string {
     }
     return $h;
 }
+/** Shows and saves one group of options, and handles the test buttons on those pages. */
 function settings_page(string $g, bool $save): void {
     [$title, $fields] = setting_groups()[$g]; $err = []; if ($g === 'menu' && !$save) redirect(url('/admin/menu'));
     if ($save && post('do') === 'test' && $g === 'email') { mail_test(); redirect(url('/admin/settings/email')); }
@@ -205,6 +223,7 @@ function settings_page(string $g, bool $save): void {
 }
 
 /* ---- Posts ---- */
+/** The list of posts, with a search and a filter. */
 function posts_page(): void {
     $st = get('status'); $q = get('q'); $w = "p.type='post'"; $a = [];
     if ($st === 'draft') $w .= " AND p.status='draft'"; elseif ($st === 'scheduled') $w .= " AND p.status='published' AND p.published_at>'" . now() . "'"; elseif ($st === 'published') $w = live('p');
@@ -215,6 +234,7 @@ function posts_page(): void {
     foreach ($r as $p) $h .= '<tr><td><a href="' . e(url('/admin/posts/' . $p['id'])) . '"><b>' . e($p['title']) . '</b></a><br><span class="dim">' . e($p['cat'] ?? 'Uncategorized') . ($p['sticky'] ? ', sticky' : '') . '</span></td><td class="nw">' . ($p['status'] === 'draft' ? 'Draft' : ($p['published_at'] > now() ? 'Scheduled' : 'Published')) . '</td><td class="nw">' . e(day($p['published_at'])) . "</td><td>{$p['replies']}</td><td>{$p['views']}</td></tr>";
     cp('Posts', box('Posts', $h . ($r ? '' : '<tr><td colspan="5">No posts here.</td></tr>') . '</table>' . ($pages > 1 ? '<div class="a2 foot"><span></span>' . pager($pg, $pages, fn($n) => url('/admin/posts', ['q' => $q, 'status' => $st, 'page' => $n])) . '</div>' : ''), '', true));
 }
+/** The list of pages. */
 function pages_page(): void {
     $h = '<table class="grid plist"><tr><th>Title</th><th>Status</th><th>Address</th><th>In menu</th><th>Views</th></tr>'; $menu = array_column(nav_items(), 1);
     $r = rows("SELECT * FROM posts WHERE type='page' ORDER BY title");
@@ -299,6 +319,7 @@ function post_edit(int $id, bool $save, string $type): void {
 }
 
 /* ---- Images ---- */
+/** Checks an uploaded image, cleans it and saves it. Returns its address and size, or what went wrong. */
 function store_media(?array $f): array|string {
     $r = check_image($f, 10 << 20); if (is_string($r)) return $r;
     $n = date('Ym') . '-' . bin2hex(random_bytes(8)) . ".$r[1]";
@@ -307,7 +328,9 @@ function store_media(?array $f): array|string {
     insert('media', ['file' => $n, 'original' => cut(mb_scrub(basename($f['name'])), 190), 'mime' => $r[2], 'size' => filesize(UPLOADS . "/$n"), 'width' => $r[3], 'height' => $r[4], 'created_at' => now()]);
     return ['url' => url("/uploads/$n"), 'width' => $r[3], 'height' => $r[4]];
 }
+/** An image dropped, pasted or picked in the editor. */
 function editor_upload(): never { $r = store_media($_FILES['image'] ?? null); if (is_string($r)) fail(422, $r); json_out($r); }
+/** The image library. */
 function media_page(bool $w): void {
     if ($w) {
         if (post('do') === 'delete' && ($m = row('SELECT * FROM media WHERE id=?', [(int)post('id')]))) { @unlink(UPLOADS . '/' . basename($m['file'])); q('DELETE FROM media WHERE id=?', [$m['id']]); flash('Image deleted.'); }
@@ -326,6 +349,7 @@ function media_page(bool $w): void {
 }
 
 /* ---- Categories ---- */
+/** All categories in one table. Changing an address leaves a redirect behind. */
 function categories_page(bool $w): void {
     if ($w) {
         foreach ((array)($_POST['c'] ?? []) as $id => $c) {
@@ -348,6 +372,7 @@ function categories_page(bool $w): void {
 }
 
 /* ---- Menu bar ---- */
+/** The menu bar: its look and its links. */
 function menu_page(bool $w): void {
     $items = nav_items(); $err = [];
     if ($w) {
@@ -390,6 +415,7 @@ function menu_page(bool $w): void {
 }
 
 /* ---- Comments ---- */
+/** The lists of comments. Approve, hold, mark as spam or delete several at once, which also teaches the spam filter. */
 function comments_page(bool $w): void {
     $tabs = ['pending' => 'Waiting', 'approved' => 'Approved', 'spam' => 'Spam']; $st = isset($tabs[get('status')]) ? get('status') : (val("SELECT 1 FROM comments WHERE status='pending' LIMIT 1") ? 'pending' : 'approved');
     if ($w) {
@@ -413,6 +439,7 @@ function comments_page(bool $w): void {
     else { $h .= '<div class="head act2"><label class="s"><input type="checkbox" data-all> Select all</label>'; foreach (['approved' => 'Approve', 'pending' => 'Hold', 'spam' => $st === 'spam' ? 'Confirm as spam' : 'Spam'] as $k => $l) if ($k !== $st || $k === 'spam') $h .= "<button class=\"btn\" name=\"do\" value=\"$k\">$l</button>"; $h .= '<span class="sp"></span>' . del_btn('the selected comments') . '</div>'; }
     cp('Comments', '<form class="box" method="post" action="' . e(url('/admin/comments', ['status' => $st])) . '"><div class="cat"><h2>Comments</h2></div>' . csrf_field() . $h . ($pages > 1 ? '<div class="a2 foot"><span></span>' . pager($pg, $pages, fn($n) => url('/admin/comments', ['status' => $st, 'page' => $n])) . '</div>' : '') . '</form>');
 }
+/** One comment. An edited one no longer teaches the spam filter, because the words are not the reader's any more. */
 function comment_edit(int $id, bool $w): void {
     $c = row('SELECT c.*, p.title, p.slug, p.type FROM comments c JOIN posts p ON p.id=c.post_id WHERE c.id=?', [$id]) ?? fail(404, 'That comment does not exist.'); $err = [];
     if ($w) {
@@ -426,12 +453,14 @@ function comment_edit(int $id, bool $w): void {
 }
 
 /* ---- Polls ---- */
+/** The list of polls. */
 function polls_page(): void {
     $h = '<table class="grid polls"><tr><th>Question</th><th>Votes</th><th>Shown</th><th>Closes</th><th>Code</th></tr>';
     $r = rows('SELECT p.*, (SELECT COUNT(*) FROM poll_votes v WHERE v.poll_id=p.id) voters FROM polls p ORDER BY id DESC');
     foreach ($r as $p) $h .= '<tr><td><a href="' . e(url('/admin/polls/' . $p['id'])) . '"><b>' . e($p['question']) . "</b></a></td><td>{$p['voters']}</td><td>" . ($p['in_sidebar'] ? 'Sidebar' : 'Posts only') . '</td><td>' . ($p['closes_at'] ? e(day($p['closes_at'])) : 'Never') . "</td><td class=\"nw\"><code>[poll={$p['id']}]</code></td></tr>";
     cp('Polls', box('Polls', $h . ($r ? '' : '<tr><td colspan="5">No polls yet.</td></tr>') . '</table><div class="a2 s dim">Put a poll\'s code in any post to show it there.</div><div class="head act2"><a class="btn" href="' . e(url('/admin/polls/new')) . '">New poll</a></div>', '', true));
 }
+/** One poll and its options. Only one poll at a time can be in the sidebar. */
 function poll_edit(int $id, bool $w): void {
     $p = $id ? (get_poll($id) ?? fail(404, 'That poll does not exist.')) : ['question' => '', 'multiple' => 0, 'in_sidebar' => 1, 'closes_at' => null, 'options' => []]; $err = [];
     if ($w) {
@@ -461,11 +490,13 @@ function poll_edit(int $id, bool $w): void {
 }
 
 /* ---- BB codes ---- */
+/** The list of your own BB codes. */
 function tags_page(): void {
     $h = '<table class="grid"><tr><th>Code</th><th>Name</th><th>In comments</th></tr>';
     foreach (custom_tags() as $t) $h .= '<tr><td><a href="' . e(url('/admin/bbcodes/' . $t['id'])) . '"><code>[' . e($t['tag']) . ($t['takes_option'] ? '=...' : '') . ']</code></a></td><td>' . e($t['label']) . '</td><td>' . ($t['in_comments'] ? 'Yes' : 'No') . '</td></tr>';
     cp('BB codes', box('Your BB codes', $h . '</table><div class="a2 s dim">These work in posts, and in comments where allowed. Built in for everyone: b, i, u, s, url, quote, code=language. Built in for posts: poll=number.</div><div class="head act2"><a class="btn" href="' . e(url('/admin/bbcodes/new')) . '">New BB code</a></div>', '', true));
 }
+/** One BB code: its name, its HTML and where it works. */
 function tag_edit(int $id, bool $w): void {
     $t = $id ? (row('SELECT * FROM custom_tags WHERE id=?', [$id]) ?? fail(404, 'That BB code does not exist.')) : ['tag' => '', 'label' => '', 'html' => '<div class="note">{param}</div>', 'takes_option' => 0, 'is_block' => 0, 'in_comments' => 0]; $err = [];
     if ($w) {
@@ -482,6 +513,7 @@ function tag_edit(int $id, bool $w): void {
 }
 
 /* ---- Profile ---- */
+/** Your name, avatar and signature. Changing the username, email or password needs the current password. */
 function profile_page(bool $w): void {
     $u = user(); $err = [];
     if ($w) {

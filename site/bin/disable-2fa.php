@@ -1,4 +1,6 @@
 <?php
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 njsack
 // Lost your phone and your recovery codes? On the server: php bin/disable-2fa.php yourusername
 if (PHP_SAPI !== 'cli') exit;
 require dirname(__DIR__) . '/app/lib.php';

@@ -1,8 +1,11 @@
 <?php
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 njsack
 declare(strict_types=1);
 /* All email: sending through a provider or directly, the queue, and every message the blog sends.
    Messages are queued, then sent after the page has gone out, so a slow mail server never keeps a reader waiting. */
 
+/** Is email set up? */
 function mail_ready(): bool { return setting('mail_from') !== '' && (setting('mail_mode') === 'internal' || (setting('mail_mode') === 'smtp' && setting('smtp_host') !== '')); }
 
 /** Known mail providers: name, server, port, encryption, username when it is the same for everyone, and where to find the rest. */
@@ -94,6 +97,7 @@ function smtp_talk(array $c, string $to, string $from, string $subject, string $
         @fwrite($s, "QUIT\r\n");
     } finally { restore_error_handler(); if (is_resource($s)) fclose($s); }
 }
+/** What to check when a mail server cannot be reached. */
 function smtp_hint(string $why, string $sec): string {
     if (stripos($why, 'certificate') !== false || stripos($why, 'did not match') !== false) return 'Its certificate could not be verified. Use the exact server name your mail provider gives you.';
     if (stripos($why, 'getaddrinfo') !== false || stripos($why, 'name or service') !== false) return 'That server name does not exist. Check the spelling.';
@@ -121,9 +125,11 @@ function mail_queue(string $kind, string $to, string $subject, string $body, str
     insert('mails', ['kind' => $kind, 'recipient' => $to, 'subject' => cut($subject, 250), 'body' => $body, 'stop_url' => $stopUrl, 'status' => 'queued', 'next_at' => now(), 'created_at' => now()]);
     mail_later();
 }
+/** Empties the queue after this page has gone out. */
 function mail_later(): void { static $set = false; if (!$set) { $set = true; register_shutdown_function('mail_run'); } }
 /** On every page view: is a message waiting for another try? */
 function mail_check(): void { if (mail_ready() && val("SELECT 1 FROM mails WHERE status='queued' AND next_at<=? LIMIT 1", [now()])) mail_later(); }
+/** Sends what is waiting, one request at a time. A failed message is tried again after 5 minutes, 1 hour and 6 hours. */
 function mail_run(): void {
     try {
         if (session_status() === PHP_SESSION_ACTIVE) session_write_close();
@@ -146,8 +152,11 @@ function mail_run(): void {
 }
 
 /* ---- Messages to the owner ---- */
+/** A message to the owner. */
 function mail_owner(string $kind, string $subject, string $body): void { mail_queue($kind, setting('admin_email'), '[' . setting('site_name') . "] $subject", $body); }
+/** When, from where and with which browser, for messages about logins. */
 function mail_where(): string { return "\n\nWhen: " . when(now()) . "\nAddress: " . ip() . "\nBrowser: " . cut((string)preg_replace('/[^\x20-\x7e]/', '', $_SERVER['HTTP_USER_AGENT'] ?? 'unknown'), 200); }
+/** Tells the owner about a new login. */
 function mail_new_login(): void { if (on('notify_login')) mail_owner('login', 'New login', 'Someone logged in to the control panel. If this was not you, change your password now.' . mail_where()); }
 /** $what is a whole sentence. Goes to $to as well when the notification address itself was changed. */
 function mail_security(string $what, string $to = ''): void {
@@ -167,6 +176,7 @@ function mail_last(string $what): void {
 function mail_lockout(): void {
     if (on('notify_security') && !val("SELECT 1 FROM mails WHERE kind='lockout' AND created_at>? LIMIT 1", [now(-3600)])) mail_owner('lockout', 'Too many failed logins', 'Someone entered the wrong login details too many times and is locked out for 15 minutes. You get at most one of these an hour.' . mail_where());
 }
+/** Tells the owner about a comment, as chosen under Email. Never about spam. */
 function mail_new_comment(array $c, array $p): void {
     $want = setting('notify'); if ($c['user_id'] || $c['status'] === 'spam' || !($want === '1' || ($want === 'pending' && $c['status'] === 'pending'))) return;
     $held = $c['status'] === 'pending';
@@ -174,8 +184,11 @@ function mail_new_comment(array $c, array $p): void {
 }
 
 /* ---- Following a post ---- */
+/** Can readers ask for an email about replies? */
 function follow_on(): bool { return on('follow_on') && mail_ready(); }
+/** Proves that a link in an email is ours. */
 function follow_key(array $f): string { return hash_hmac('sha256', "follow|{$f['id']}|{$f['email']}", (string)config('app_key')); }
+/** The reader's own link to confirm or stop. */
 function follow_url(array $f): string { return full_url("/follow?id={$f['id']}&key=" . follow_key($f)); }
 /** Remembers the wish. The confirmation goes out once the comment is approved, so spam never triggers one.
     Asking again after a day sends a new one, in case the first got lost. */
@@ -214,11 +227,13 @@ function follow_page(string $method): void {
 }
 
 /* ---- Control panel ---- */
+/** Sends a test message right away and shows the answer. */
 function mail_test(): void {
     $to = setting('admin_email'); if ($to === '') { flash('Fill in "Send notices to" and save first.', 'warn'); return; }
     try { mail_send($to, '[' . setting('site_name') . '] Test message', "This is a test from your blog. Email is working.\n\n" . full_url('/')); flash((setting('mail_mode') === 'internal' ? 'The receiving server' : 'The mail server') . " accepted the test. Look for it at $to, and check the spam folder too."); }
     catch (RuntimeException $x) { flash($x->getMessage(), 'warn'); }
 }
+/** The rest of the Email page: a test, help and recent messages. */
 function mail_panel(): string {
     $h = '<form class="box" method="post"><div class="cat"><h2>Try it</h2></div>' . csrf_field() . '<input type="hidden" name="do" value="test"><div class="a1">' . (mail_ready() ? '<p class="s dim">Uses the saved settings, so save your changes first.</p><button class="btn">Send a test message</button>' : 'Email is off. Pick how it is sent, fill in the rest and save.') . '</div></form>';
     if (setting('mail_mode') === 'internal') $h .= box('Before internal sending works', '<div class="a1 post"><p>IMNS hands each message straight to the mail server of whoever gets it. Mail servers are picky about strangers, so without these your messages end up in spam or are refused:</p><ul><li><b>Outgoing port 25.</b> Most home and many cloud connections block it. The test above tells you.</li><li><b>An SPF record</b> in the DNS of <b>' . e(substr((string)strrchr(setting('mail_from'), '@'), 1) ?: 'your domain') . '</b>, as a TXT record: <code>v=spf1 ip4:203.0.113.5 ~all</code> with the public address of your server. If there already is one, add the ip4 part to it.</li><li><b>Reverse DNS</b> for that address, pointing at your domain. Whoever runs your connection sets this.</li></ul><p>If one of these is out of reach, use external sending.</p></div>', '', true);

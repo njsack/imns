@@ -1,3 +1,4 @@
+-- The tables of a new blog, as of version 1.0. Everything newer is added by migrate.php.
 CREATE TABLE users (
   id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   username VARCHAR(40) NOT NULL UNIQUE, display_name VARCHAR(40) NOT NULL, email VARCHAR(190) NOT NULL,

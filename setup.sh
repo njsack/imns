@@ -1,7 +1,9 @@
 #!/bin/sh
 # Sets up IMNS in Docker, step by step. Run it again after an update: it keeps your answers, content and passwords.
+# SPDX-License-Identifier: MIT, Copyright (c) 2026 njsack
 set -eu
 cd "$(dirname "$0")"
+# Small helpers: print lines, stop with a message, ask something, ask yes or no
 say() { printf '%s\n' "$@"; }
 stop() { printf "\n%s\n" "$*" >&2; exit 1; }
 ask() { # question, default -> $REPLY_
@@ -27,6 +29,7 @@ To start over and erase it for good: sudo docker compose -p imns down; sudo dock
 fi
 
 # ---- How people reach the blog ----
+# Asks for a domain until it looks like one. Leaves it in $D
 domain() {
   while :; do
     ask "Your domain, such as blog.example.com" ""
@@ -35,6 +38,7 @@ domain() {
     say "That does not look like a domain. Leave out https:// and anything after the name."
   done
 }
+# Asks how people reach the blog and writes the answer to .env, which also picks the compose files
 reach() {
   say "" "How will people reach the blog?" "" \
     "  1) At my own domain. IMNS runs the web server and gets the HTTPS certificate by itself." \
@@ -59,6 +63,7 @@ reach() {
     printf 'COMPOSE_FILE=compose.yaml:compose.local.yaml\nIMNS_HOSTS="http://localhost:8080"\nIMNS_URL=http://localhost:8080\n' > .env ;;
   esac
 }
+# The address of the blog, from .env
 url() { [ ! -f .env ] || sed -n 's/^IMNS_URL=//p' .env; }
 
 if [ -n "$TALK" ]; then

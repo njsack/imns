@@ -1,4 +1,6 @@
 <?php
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 njsack
 declare(strict_types=1);
 /* Page templates, the files readers can download with their statistics, and the entries on a Downloads page. */
 
@@ -7,15 +9,18 @@ const FILES = UPLOADS . '/files';   // stored under random names; readers only g
 const FILE_MAX = 100 << 20;         // request_terminate_timeout in php/fpm.conf cuts off downloads that take longer than 15 minutes
 const DOWNLOADS_AT_ONCE = 4;        // each one holds a PHP worker, and the blog needs the others
 
+/** A size people can read, such as "1.4 MB". */
 function bytes(int|float $n): string {
     foreach (['GB' => 1 << 30, 'MB' => 1 << 20, 'KB' => 1024] as $u => $s) if ($n >= $s) return round($n / $s, $n >= 10 * $s ? 0 : 1) . " $u";
     return (int)$n . ' bytes';
 }
+/** A number with its word, such as "1 download" or "3 downloads". */
 function count_of(int $n, string $what): string { return number_format($n) . " $what" . ($n === 1 ? '' : 's'); }
 
 /* ---- Sending a file, and counting it ---- */
 /** curl and wget are how people here download things, so only the other crawlers count as bots. */
 function download_bot(): bool { return !in_array(crawler($_SERVER['HTTP_USER_AGENT'] ?? ''), ['', 'curl', 'Wget'], true); }
+/** Adds to the file's totals and to those of today. */
 function count_download(int $id, int $bytes, int $done, int $bot): void {
     q('UPDATE files SET downloads=downloads+?, bots=bots+?, bytes=bytes+? WHERE id=?', [$done, $bot, $bytes, $id]);
     // The day is the one on the site's clock, because it is only ever shown and never compared with a time.
@@ -28,6 +33,7 @@ function byte_range(string $h, int $size, bool $same): ?array {
     $to = $m[2] === '' ? $size - 1 : min((int)$m[2], $size - 1);
     return (int)$m[1] > $to ? null : [(int)$m[1], $to];
 }
+/** Sends a file to a reader and counts it. The only way to a file, because the web server refuses the folder itself. */
 function send_file(string $slug, string $method): never {
     $f = row('SELECT * FROM files WHERE slug=?', [$slug]); $u = user(); $path = $f ? FILES . '/' . basename($f['file']) : '';
     if (!$f || (!$f['public'] && !$u)) fail(404, 'That file does not exist, or it is no longer offered.');
@@ -74,6 +80,7 @@ function store_file(string $tmp, string $name, int $id, bool $public): int|strin
 }
 /** A name that is safe to save under on any system. */
 function file_name(string $s): string { $s = trim((string)preg_replace('~[\x00-\x1f\x7f/\\\\:*?"<>|]+~u', '-', mb_scrub($s)), " .-"); return $s === '' ? 'file' : (mb_strlen($s) > 150 ? cut($s, 130) . mb_substr($s, -20) : $s); }
+/** Makes the folder for files if it is missing, closed to the web server. False when that fails. */
 function files_ready(): bool { return is_dir(FILES) || (@mkdir(FILES, 0755) && @file_put_contents(FILES . '/.htaccess', "Require all denied\n") !== false); }
 /** Files come in pieces, so PHP's upload limit does not matter. The browser is told how much has arrived and carries on from there. */
 function upload_piece(): never {
@@ -113,6 +120,7 @@ function days_chart(int $id = 0): string {
     $t = ''; foreach (array_reverse($days, true) as $d => $x) if (isset($r[$d])) $t .= '<tr><td>' . e($x->format(setting('date_format'))) . '</td><td>' . number_format((int)$r[$d]['downloads']) . '</td><td>' . bytes((int)$r[$d]['bytes']) . '</td><td>' . number_format((int)$r[$d]['bots']) . '</td></tr>';
     return '<div class="dayp">' . $col('downloads', 'Downloads per day', fn($v) => count_of($v, 'download')) . $col('bytes', 'Bandwidth per day', 'bytes') . '</div><details class="a2 s"><summary>Show as a table</summary><table class="grid"><tr><th>Day</th><th>Downloads</th><th>Bandwidth</th><th>By crawlers</th></tr>' . $t . '</table></details>';
 }
+/** The list of files, with their statistics and a form to add one. */
 function files_page(bool $w): void {
     if ($w) { // an upload from a browser without JavaScript
         $f = $_FILES['file'] ?? null; $id = (int)post('id');
@@ -131,6 +139,7 @@ function files_page(bool $w): void {
         . upload_form('Add a file', 0, field('public', 'Readers can download it', bool_in('public', true), 'You can change this later.'), 'Upload')
         . box('Files', $rs ? "$h</table>" . ($pages > 1 ? '<div class="a2 foot"><span></span>' . pager($pg, $pages, fn($n) => url('/admin/files', ['sort' => get('sort'), 'page' => $n])) . '</div>' : '') . '<div class="a2 s dim">Put a file on a Downloads page, or paste its link into a post. Your own downloads are not counted. Crawlers are counted apart, but their traffic is part of the bandwidth.</div>' : '<div class="a1">No files yet.</div>', '', true));
 }
+/** One file: its details, statistics and a form to replace it. */
 function file_edit(int $id, bool $w): void {
     $f = row('SELECT * FROM files WHERE id=?', [$id]) ?? fail(404, 'That file does not exist.');
     if ($w) {
@@ -167,7 +176,9 @@ function entries_refresh(array $ds): void {
         try { foreach ($ds as $d) entry_refresh($d); } catch (Throwable $x) { error_log('IMNS: GitHub details: ' . $x->getMessage()); }
     });
 }
+/** "Linux, macOS" as a list. */
 function platforms(string $s): array { return array_values(array_filter(array_map('trim', explode(',', $s)), fn($x) => $x !== '')); }
+/** One entry as readers see it. */
 function entry_html(array $d): string {
     $g = json_decode((string)$d['gh'], true); $gl = $d['repo'] !== '' ? 'https://github.com/' . $d['repo'] : ''; $out = ' rel="noopener"';
     $lic = $d['license'] !== '' ? $d['license'] : ($g['license'] ?? ''); $r = (int)$d['rating'];
@@ -183,9 +194,11 @@ function entry_html(array $d): string {
         . ($file ? '<a class="btn go" rel="nofollow" href="' . e(url('/download/' . $d['slug'])) . '">Download (' . bytes((int)$d['size']) . ')</a>' : '')
         . ($file && on('dl_counts') && $d['got'] ? '<small class="dlc dim">Downloaded ' . count_of((int)$d['got'], 'time') . '</small>' : '') . '</div></article>';
 }
+/** The entries of a page with their file and picture. $all includes hidden ones. */
 function entry_rows(int $post, bool $all = false): array {
     return rows('SELECT d.*, f.slug, f.size, f.sha256, f.public, f.downloads got, m.file image, m.width, m.height FROM downloads d LEFT JOIN files f ON f.id=d.file_id LEFT JOIN media m ON m.id=d.media_id WHERE d.post_id=?' . ($all ? '' : ' AND d.shown=1') . ' ORDER BY d.position, d.id', [$post]);
 }
+/** What a Downloads page shows: filters, then the entries by category. */
 function downloads_box(array $p): string {
     $all = entry_rows((int)$p['id']); entries_refresh($all); $here = url('/' . $p['slug']);
     $groups = array_values(array_unique(array_filter(array_column($all, 'category'), fn($g) => $g !== ''))); $on = array_values(array_unique(array_merge(...array_map(fn($d) => platforms($d['platform']), $all ?: [['platform' => '']])))); sort($on, SORT_NATURAL | SORT_FLAG_CASE);
@@ -209,12 +222,14 @@ function entries_box(int $post): string {
     return '<form class="box" id="entries" method="post" action="' . e(url("/admin/pages/$post/entries")) . '"><div class="cat"><h2>Entries on this page</h2></div>' . csrf_field() . ($h === '' ? '<div class="a1">Nothing here yet. An entry can be a tool you recommend, a file to download, or both.</div>' : '<div class="rows" id="worder">' . $h . '</div>')
         . '<div class="head act2">' . $add . ($h === '' ? '' : '<button class="btn">Save order</button>') . '</div></form>';
 }
+/** Saves the order of the entries and which ones show. */
 function entries_save(int $post): never {
     $ids = array_map('intval', array_column(rows('SELECT id FROM downloads WHERE post_id=?', [$post]), 'id')); $pos = [];
     foreach ((array)($_POST['w'] ?? []) as $id => $v) if (in_array((int)$id, $ids, true) && is_array($v)) $pos[(int)$id] = [(int)($v['pos'] ?? 0), !empty($v['on'])];
     uasort($pos, fn($a, $b) => $a[0] <=> $b[0]); $i = 0; foreach ($pos as $id => [, $on]) update('downloads', $id, ['position' => ++$i, 'shown' => (int)$on]);
     flash('Order saved.'); redirect(url("/admin/pages/$post"));
 }
+/** One entry: name, review, links, file and picture. */
 function entry_edit(int $post, int $id, bool $w): void {
     $p = row("SELECT * FROM posts WHERE id=? AND type='page'", [$post]) ?? fail(404, 'That page does not exist.'); $back = url("/admin/pages/$post"); $err = [];
     $d = $id ? (row('SELECT * FROM downloads WHERE id=? AND post_id=?', [$id, $post]) ?? fail(404, 'That entry does not exist.')) : ['name' => '', 'url' => '', 'repo' => '', 'file_id' => (int)get('file') ?: null, 'media_id' => null, 'body' => '', 'rating' => 0, 'label' => '', 'category' => '', 'platform' => '', 'license' => '', 'shown' => 1];
@@ -248,6 +263,7 @@ function entry_edit(int $post, int $id, bool $w): void {
 }
 
 /* ---- Archive page ---- */
+/** What an Archive page shows: dates and years to pick from, then the post list. */
 function archive_box(array $p): string {
     $day = fn($k) => preg_match('/^(\d{4})-(\d\d)-(\d\d)$/', get($k), $m) && (int)$m[1] > 0 && checkdate((int)$m[2], (int)$m[3], (int)$m[1]) ? get($k) : '';
     $from = $day('from'); $to = $day('to'); if ($from !== '' && $to !== '' && $from > $to) [$from, $to] = [$to, $from];

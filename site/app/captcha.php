@@ -1,5 +1,8 @@
 <?php
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 njsack
 declare(strict_types=1);
+/* The captcha on the comment form: a drawn image, a question of your own, or an outside service. */
 const CAPTCHA_HOSTS = [
     'turnstile' => ['https://challenges.cloudflare.com/turnstile/v0/api.js', 'cf-turnstile', 'cf-turnstile-response', 'https://challenges.cloudflare.com/turnstile/v0/siteverify', 'https://challenges.cloudflare.com'],
     'hcaptcha' => ['https://js.hcaptcha.com/1/api.js', 'h-captcha', 'h-captcha-response', 'https://api.hcaptcha.com/siteverify', 'https://hcaptcha.com https://*.hcaptcha.com'],
@@ -12,6 +15,7 @@ function captcha_type(): string {
     if ($t === 'question' && !pairs(setting('captcha_questions'))) return 'image';
     return $t;
 }
+/** The captcha as it appears in a form. */
 function captcha_field(): string {
     $t = captcha_type();
     if ($t === 'none') return '';
@@ -23,6 +27,7 @@ function captcha_field(): string {
     }
     return '<div class="captcha"><label for="cap"><b>Type the letters in the image</b></label><div class="caprow"><img src="' . e(url('/captcha.png', ['r' => bin2hex(random_bytes(4))])) . '" width="210" height="64" alt="Image with letters to type"><button type="button" class="btn" data-newcap>New image</button></div><input id="cap" name="cap" autocomplete="off" autocapitalize="off" spellcheck="false" required></div>';
 }
+/** Checks the answer. True, or a message for the reader. */
 function captcha_ok(): bool|string {
     $t = captcha_type();
     if ($t === 'none') return true;
@@ -41,6 +46,7 @@ function captcha_ok(): bool|string {
     if ($want !== '' && $got !== '') foreach (explode(',', mb_strtolower($want)) as $w) if (trim($w) === $got) return true;
     return 'The captcha answer was not right. Try the new one.';
 }
+/** Draws the image with letters and remembers them in the session. */
 function captcha_png(): never {
     $chars = 'ABCDEFGHJKLMNPRTUVWXY346789'; $n = num('captcha_length', 4, 8); $s = '';
     for ($i = 0; $i < $n; $i++) $s .= $chars[random_int(0, strlen($chars) - 1)];

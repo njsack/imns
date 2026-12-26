@@ -1,3 +1,5 @@
+/* The look of the whole blog. admin.css, widgets.css and headers.css add to it. */
+/* SPDX-License-Identifier: MIT, Copyright (c) 2026 njsack */
 /* ---- Colors: every scheme overrides these variables only ---- */
 :root{color-scheme:light dark;
  --body:light-dark(#d9dce6,#10131b); --page:light-dark(#fff,#1a1f2b); --ink:light-dark(#000,#dfe4f0);

@@ -1,3 +1,4 @@
+# PHP with the extensions IMNS needs, and nothing it does not.
 FROM php:8.3-fpm-alpine
 
 RUN apk upgrade --no-cache \

@@ -1,3 +1,4 @@
+# Apache: every address that is not a file goes to index.php.
 Options -Indexes -MultiViews
 <IfModule mod_rewrite.c>
 RewriteEngine On

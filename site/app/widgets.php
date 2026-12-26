@@ -1,4 +1,6 @@
 <?php
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 njsack
 declare(strict_types=1);
 /* Sidebar widgets: the built-in boxes plus custom HTML, GitHub projects, tag clouds and link lists. */
 
@@ -22,15 +24,20 @@ const WIDGET_DEFAULTS = [
 ];
 const LANG_COLORS = ['PHP' => '#4F5D95', 'JavaScript' => '#f1e05a', 'TypeScript' => '#3178c6', 'Python' => '#3572A5', 'Shell' => '#89e051', 'HTML' => '#e34c26', 'CSS' => '#663399', 'Go' => '#00ADD8', 'Rust' => '#dea584', 'C' => '#777777', 'C++' => '#f34b7d', 'C#' => '#178600', 'Java' => '#b07219', 'Ruby' => '#c02d28', 'Perl' => '#0298c3', 'Lua' => '#4050b0', 'Dockerfile' => '#384d54', 'Makefile' => '#427819', 'Vue' => '#41b883', 'Svelte' => '#ff3e00', 'Kotlin' => '#A97BFF', 'Swift' => '#F05138', 'Nix' => '#7e7eff', 'PowerShell' => '#012456', 'Vim Script' => '#199f4b', 'HCL' => '#844FBA', 'Jinja' => '#a52a22', 'Astro' => '#ff5a03'];
 
+/** A widget's options, with the defaults filled in. */
 function widget_config(array $w): array { $c = json_decode($w['config'], true); return (is_array($c) ? $c : []) + (WIDGET_DEFAULTS[$w['type']] ?? []); }
+/** A widget's title, or the name of its type. */
 function widget_name(array $w): string { return $w['title'] !== '' ? $w['title'] : (BUILTIN_WIDGETS[$w['type']][0] ?? CUSTOM_WIDGETS[$w['type']][0] ?? $w['type']); }
+/** Its id on the page, for links in the menu bar. */
 function widget_anchor(array $w): string { return isset(BUILTIN_WIDGETS[$w['type']]) ? $w['type'] : 'w' . $w['id']; }
 
+/** Every widget that is on, in order. */
 function sidebar(): string {
     $h = '';
     foreach (rows('SELECT * FROM widgets WHERE enabled=1 ORDER BY position, id') as $w) $h .= widget_html($w);
     return $h;
 }
+/** One widget. Empty when it has nothing to show. */
 function widget_html(array $w, bool $preview = false): string {
     $c = widget_config($w); $id = widget_anchor($w); $title = widget_name($w);
     $body = match ($w['type']) {
@@ -42,6 +49,7 @@ function widget_html(array $w, bool $preview = false): string {
 }
 
 /* ---- Custom HTML ---- */
+/** Your own HTML, in one of three modes. Scripts with full access never run for a logged-in user. */
 function custom_html(array $w, array $c, bool $preview): string {
     if (trim($c['code']) === '') return '';
     $wrap = fn($h) => $c['box'] === '1' ? '<div class="a1 wh">' . $h . '</div>' : '<div class="wh">' . $h . '</div>';
@@ -57,6 +65,7 @@ function custom_html(array $w, array $c, bool $preview): string {
 }
 /** Calling this switches the page to a policy that runs scripts carrying the nonce, and whatever those load. */
 function page_nonce(): string { return $GLOBALS['pageNonce'] ??= rtrim(strtr(base64_encode(random_bytes(18)), '+/', '-_'), '='); }
+/** The looser Content Security Policy for a page with such a script. */
 function nonce_policy(string $n): string {
     return "default-src 'self'; script-src 'nonce-$n' 'unsafe-inline' 'unsafe-eval' 'strict-dynamic' https: http:; style-src 'self' 'unsafe-inline' https:; img-src 'self' data: https:; font-src 'self' data: https:; connect-src 'self' https:; frame-src 'self' https:; media-src https:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'self'";
 }
@@ -84,6 +93,7 @@ function link_lines(string $text, array &$bad = []): array {
     }
     return $o;
 }
+/** A list of links. */
 function links_html(array $c): string {
     $h = '';
     foreach (link_lines($c['links']) as $l) $h .= isset($l['head']) ? '<li class="head">' . e($l['head']) . '</li>'
@@ -92,6 +102,7 @@ function links_html(array $c): string {
 }
 
 /* ---- Tag cloud ---- */
+/** Tags, larger the more posts they have. */
 function cloud_html(array $c): string {
     $r = rows('SELECT t.slug, MIN(t.name) name, COUNT(*) n FROM post_tags t JOIN posts p ON p.id=t.post_id WHERE ' . live('p') . ' GROUP BY t.slug ORDER BY n DESC, t.slug LIMIT ' . max(1, min(100, (int)$c['count'])));
     if (!$r) return '';
@@ -114,6 +125,7 @@ function github_source(string $s): array {
     }
     return ['user' => $repos ? '' : $user, 'repos' => array_slice(array_unique($repos), 0, 10)];
 }
+/** Asks GitHub for something. */
 function github_get(string $path): array {
     $http_response_header = [];
     $ctx = stream_context_create(['http' => ['timeout' => 5, 'ignore_errors' => true, 'max_redirects' => 3, 'header' => "User-Agent: IMNS-blog\r\nAccept: application/vnd.github+json\r\nX-GitHub-Api-Version: 2022-11-28\r\n"]]);
@@ -122,6 +134,7 @@ function github_get(string $path): array {
     $j = $body === false ? null : json_decode($body, true);
     return [$code, is_array($j) ? $j : null];
 }
+/** What a failed answer from GitHub means. */
 function github_why(int $code, string $what): string { return match (true) { $code === 404 => "GitHub has no public $what.", $code === 403 || $code === 429 => 'GitHub is limiting requests from this server right now. It will be tried again later.', default => 'GitHub could not be reached. It will be tried again later.' }; }
 /** What is kept about a repository. $rel is the release known so far, for when GitHub does not answer. */
 function github_item(array $r, ?array $rel): ?array {
@@ -163,11 +176,13 @@ function github_refresh(array $w): string {
     update('widgets', (int)$w['id'], ['cache' => json_encode(['user' => $src['user'] ?? '', 'items' => $keep ? $old['items'] : $items, 'error' => $err], JSON_INVALID_UTF8_SUBSTITUTE), 'refresh_after' => now($err === '' ? $hours * 3600 : 900)]);
     return $err;
 }
+/** "3 days ago". */
 function ago(string $iso): string {
     $t = strtotime($iso); if (!$t) return ''; $d = max(0, time() - $t);
     foreach ([31536000 => 'year', 2592000 => 'month', 604800 => 'week', 86400 => 'day', 3600 => 'hour'] as $s => $u) if ($d >= $s) { $n = intdiv($d, $s); return "$n $u" . ($n === 1 ? '' : 's') . ' ago'; }
     return 'just now';
 }
+/** The list of GitHub projects. */
 function github_html(array $w, array $c): string {
     // Readers always get the stored copy. When it is old, it is refreshed after their page has been sent.
     if ($w['refresh_after'] <= now() && $c['source'] !== '' && q('UPDATE widgets SET refresh_after=? WHERE id=? AND refresh_after<=?', [now(600), $w['id'], now()])->rowCount()) {
@@ -190,6 +205,7 @@ function github_html(array $w, array $c): string {
 }
 
 /* ---- Control panel ---- */
+/** Why a widget does not show right now, for the control panel. */
 function widget_note(array $w): string {
     if (isset(BUILTIN_WIDGETS[$w['type']])) return BUILTIN_WIDGETS[$w['type']][2] !== '' && widget_html($w) === '' ? BUILTIN_WIDGETS[$w['type']][2] : '';
     $c = widget_config($w);
@@ -199,6 +215,7 @@ function widget_note(array $w): string {
     if ($w['type'] === 'html' && $c['mode'] === 'page' && external_auth()) return 'Not running, because external login is on. Use the sealed-off frame instead.';
     return $w['type'] === 'html' ? HTML_MODES[$c['mode']] : '';
 }
+/** The sidebar: order, on or off, and new widgets. */
 function widgets_page(bool $w): void {
     if ($w) {
         $all = array_map('intval', array_column(rows('SELECT id FROM widgets'), 'id')); $pos = [];
@@ -216,6 +233,7 @@ function widgets_page(bool $w): void {
     $add = ''; foreach (CUSTOM_WIDGETS as $k => [$l, $d]) $add .= '<a class="a1" href="' . e(url('/admin/widgets/new', ['type' => $k])) . '"><b>' . e($l) . '</b><span>' . e($d) . '</span></a>';
     cp('Sidebar', form('Sidebar widgets', '<div class="a2 s">Readers see these from top to bottom. Untick Show to hide one without losing it.</div><div class="rows" id="worder">' . $h . '</div>', 'Save sidebar', '<span class="s">Moves and ticks take effect when you save.</span>') . box('Add a widget', "<div class=\"wadd\">$add</div>", '', true));
 }
+/** One widget. */
 function widget_edit(int $id, bool $save): void {
     $type = get('type');
     $w = $id ? row('SELECT * FROM widgets WHERE id=?', [$id]) : (isset(CUSTOM_WIDGETS[$type]) ? ['id' => 0, 'type' => $type, 'title' => '', 'config' => '{}', 'enabled' => 1, 'cache' => null, 'refresh_after' => now()] : null);

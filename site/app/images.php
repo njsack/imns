@@ -1,4 +1,6 @@
 <?php
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 njsack
 declare(strict_types=1);
 /* Takes hidden details out of images: where and when a photo was taken, the camera, comments, previews, and anything after the picture.
    The picture itself is copied byte for byte, so nothing is lost. Only rotation and color information stay. */
@@ -24,6 +26,7 @@ function exif_turn(string $t): int {
 /** EXIF data that says nothing but the rotation. */
 function exif_only_turn(int $turn): string { return "MM\0*" . pack('N', 8) . pack('n', 1) . pack('nnNnn', 0x0112, 3, 1, $turn, 0) . pack('N', 0); }
 
+/** JPEG: keeps the picture, its colors and its rotation. */
 function strip_jpeg(string $d): ?string {
     $len = strlen($d); $i = 2; $head = ''; $out = ''; $turn = 1; $seen = false;
     while ($i < $len) {
@@ -48,6 +51,7 @@ function strip_jpeg(string $d): ?string {
     $e = $turn > 1 ? "Exif\0\0" . exif_only_turn($turn) : '';
     return "\xFF\xD8" . $head . ($e !== '' ? "\xFF\xE1" . pack('n', strlen($e) + 2) . $e : '') . $out . "\xFF\xD9";
 }
+/** PNG: keeps only the parts on the list, so new kinds of hidden data are dropped too. */
 function strip_png(string $d): ?string {
     $keep = ['IHDR', 'PLTE', 'IDAT', 'tRNS', 'gAMA', 'cHRM', 'sRGB', 'iCCP', 'cICP', 'sBIT', 'bKGD', 'hIST', 'pHYs', 'acTL', 'fcTL', 'fdAT'];
     $chunk = fn($t, $b) => pack('N', strlen($b)) . $t . $b . pack('N', crc32($t . $b)); $out = substr($d, 0, 8); $turn = 1; $len = strlen($d);
@@ -59,6 +63,7 @@ function strip_png(string $d): ?string {
     }
     return null;
 }
+/** WebP: the same, with a list of parts to keep. */
 function strip_webp(string $d): ?string {
     $out = ''; $turn = 1; $x = null; $end = min(strlen($d), unpack('V', $d, 4)[1] + 8);
     for ($i = 12; $i + 8 <= $end; $i += 8 + $n + ($n & 1)) {
@@ -72,6 +77,7 @@ function strip_webp(string $d): ?string {
     if ($turn > 1 && $x !== null) { $out[$x] = chr(ord($out[$x]) | 0x08); $e = exif_only_turn($turn); $out .= 'EXIF' . pack('V', strlen($e)) . $e; }
     return 'RIFF' . pack('V', strlen($out) + 4) . 'WEBP' . $out;
 }
+/** GIF: keeps the frames with their timing and looping. */
 function strip_gif(string $d): ?string {
     $len = strlen($d); if ($len < 14) return null;
     $table = fn(int $f) => $f & 0x80 ? 3 * (2 << ($f & 7)) : 0;
@@ -98,6 +104,7 @@ function clean_image(string $file): ?bool {
     if (@file_put_contents($tmp, $new) !== strlen($new) || !@chmod($tmp, 0644) || !@rename($tmp, $file)) { @unlink($tmp); return null; }
     clearstatcache(true, $file); return true;
 }
+/** Every image in the uploads folder. */
 function uploaded_images(): array { return array_values(array_filter(glob(UPLOADS . '/*') ?: [], fn($f) => is_file($f) && !is_link($f) && preg_match('/\.(jpe?g|png|gif|webp)$/i', $f))); }
 /** The button on the Images page. Stops after 20 seconds; pressing it again carries on. */
 function clean_old_images(): void {

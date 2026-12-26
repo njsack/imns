@@ -1,3 +1,4 @@
+# Runs backup.sh once. setup.sh installs this and fills in the folder. imns-backup.timer starts it every night.
 [Unit]
 Description=Back up the IMNS blog
 Requires=docker.service
