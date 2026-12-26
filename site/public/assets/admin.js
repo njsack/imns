@@ -38,4 +38,31 @@ if(mm&&pr){
   pr.onchange=()=>{const p=P[pr.value],v=pr.value==was.p&&was.host?was:p;hint.textContent=p.hint;if(v.host)keys.forEach(k=>el('smtp_'+k).value=v[k]);moved()};
   mm.onchange=show;el('smtp_host').oninput=moved;show();
 }
+/* Page templates: the text becomes an intro, and the entries belong to a saved Downloads page only. */
+const tp=document.getElementById('f_template');
+if(tp){
+  const f=tp.form,en=document.getElementById('entries'),h=document.getElementById('tplh'),l=f.querySelector('label[for=body] b'),was=tp.value,had=!!en;
+  const show=()=>{const v=tp.value;f.dataset.tpl=v;l.textContent=v=='standard'?'Page':'Intro (optional)';if(en)en.hidden=v!='downloads';
+    h.textContent=v=='downloads'?(en?'Your entries are listed above. Name the page anything you like, such as Tools.':'A list of tools and files. Save the page, and you can add entries here.'):v=='archive'?'Lists your posts, with fields that let readers filter by date.':'An ordinary page with your own text.'+(en?' Your entries are kept, but readers no longer see them.':'')};
+  tp.onchange=show;show();
+}
+/* Files are sent in pieces, so the size limit of one upload does not matter. A piece that fails is tried again. */
+all('form[data-pieces]',f=>f.addEventListener('submit',async e=>{
+  const file=f.elements.file.files[0];if(!file)return;e.preventDefault();
+  const bar=f.querySelector('.upbar'),pr=bar.firstElementChild,say=t=>bar.lastElementChild.textContent=t,btn=f.querySelector('.act2 .btn'),end=t=>{say(t);btn.disabled=false;f.elements.file.disabled=false;removeEventListener('beforeunload',stay)},stay=x=>x.preventDefault();
+  bar.hidden=false;pr.value=0;
+  if(!file.size)return say('That file is empty.');if(file.size>+f.dataset.max)return say('That file is too large. The limit is '+Math.round(f.dataset.max/1048576)+' MB.');
+  btn.disabled=true;f.elements.file.disabled=true;addEventListener('beforeunload',stay);
+  const key=[...crypto.getRandomValues(new Uint8Array(16))].map(x=>x.toString(16).padStart(2,'0')).join(''),pub=f.querySelector('[name=public]:checked');
+  let at=0,bad=0;say('Uploading...');
+  while(true){
+    const d=new FormData();d.append('piece',file.slice(at,at+ +f.dataset.pieces),'piece');for(const[k,v]of Object.entries({key,at,size:file.size,name:file.name,id:f.elements.id.value,public:pub?pub.value:0}))d.append(k,v);
+    let j;try{const r=await fetch(document.body.dataset.base+'/admin/files/upload',{method:'POST',body:d,headers:{'X-CSRF':document.body.dataset.csrf,Accept:'application/json'}});j=await r.json()}catch{j=null}
+    if(j&&j.go){removeEventListener('beforeunload',stay);pr.value=100;say('Done.');location.href=j.go;return}
+    if(j&&j.error)return end(j.error);
+    if(j&&j.have>=0){at=j.have;bad=0;pr.value=at/file.size*100;say(Math.round(pr.value)+'%');continue}
+    if(++bad>4)return end('The connection keeps failing. Try again later.');
+    say('Connection lost. Trying again...');await new Promise(r=>setTimeout(r,1500*bad));
+  }
+}));
 }

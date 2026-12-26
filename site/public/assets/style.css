@@ -120,6 +120,15 @@ kbd{background:var(--field);border:1px solid var(--dim);border-bottom-width:3px;
 .foot{display:flex;flex-wrap:wrap;gap:6px;align-items:center;justify-content:space-between;font-size:12px}.foot>span{flex:1 1 220px}
 .pages{display:flex;flex-wrap:wrap;gap:4px;align-items:center}.pages a{min-width:32px;height:32px;line-height:30px;text-align:center;text-decoration:none;background:var(--alt1);border:1px solid var(--frame)}.pages [aria-current]{background:var(--head);color:#fff;font-weight:bold}
 
+/* ---- Downloads and archive pages ---- */
+.narrow>.a2{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:end;padding:10px 12px}.narrow label{font-size:12px;font-weight:bold;display:grid;gap:3px;flex:0 1 190px}.narrow input,.narrow select{width:100%}.narrow a.s{padding:8px 0}
+.dl{display:grid;gap:1px}.dl .head{align-items:center}.dl h2{font-size:15px;overflow-wrap:anywhere}.dl .head span{font-size:11px;font-weight:bold;white-space:nowrap;padding:2px 8px;border:1px solid #ffffff80;border-radius:3px;background:#0002}
+.dlb{display:flex;gap:12px;padding:12px}.dlb>a{flex:none}.dlb img{display:block;width:112px;height:112px;object-fit:contain;background:var(--field);border:1px solid var(--frame)}.dlb .post{flex:1;min-width:0;padding:0}.dlb details{margin-top:10px;overflow-wrap:anywhere}.dlb summary{cursor:pointer;color:var(--dim)}
+.post .dlm{display:flex;flex-wrap:wrap;gap:4px 14px;margin-bottom:8px;font-size:12px;color:var(--dim)}.stars{font-size:15px;line-height:1.1;letter-spacing:1px;color:light-dark(#b8560a,#ffab4a)}.stars span{color:var(--rim);opacity:.45}
+.dl .ghm{align-items:center}.arch{color:var(--hover)}.dl .btn.go{background:linear-gradient(#c2500f,#9a3a08)}.dlc{flex:1 0 100%;text-align:right;margin:0!important}
+.narrow .tags a{padding:0}.narrow .tags{padding:8px 12px}.tags [aria-current]{font-weight:bold}
+@media(max-width:560px){.dlb{flex-direction:column}.dl .act .sp{display:none}.dl .ghm{flex:1 0 100%}}
+
 /* ---- Sidebar ---- */
 aside .a1,aside .a2{font-size:12px}.about{display:flex;flex-wrap:wrap;gap:8px 10px;align-items:center}.about p{flex:1 1 100%}
 .catl a{display:flex;gap:8px;align-items:center;min-height:38px;font-size:13px;text-decoration:none}.catl .fold{width:20px;flex:none}.catl span{margin-left:auto;color:var(--dim);font-size:12px}.catl .on{font-weight:bold;background:var(--field)}

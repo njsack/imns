@@ -59,3 +59,12 @@ dialog{border:1px solid var(--frame);padding:1px;background:var(--line);color:va
 .hpick{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:10px}.hopt{cursor:pointer;font-size:12px;display:grid;gap:5px}.hv{position:relative;display:block;height:64px;overflow:hidden;border:1px solid var(--frame);border-radius:3px;background:linear-gradient(var(--top1),var(--top2)) center/cover}.hv svg{position:absolute;right:0;top:0;height:100%}.hv .wide{width:100%}
 .hopt:has(:checked) .hv{outline:3px solid var(--new);outline-offset:1px}.hopt:has(:checked){font-weight:bold}
 .hopt:not(:hover):not(:has(:checked)) .hv *{animation-play-state:paused!important}
+
+/* Files and page templates */
+.edt>select{justify-self:start}form:not([data-tpl=standard]) .area{min-height:120px}form:not([data-tpl=standard]) .area:empty::before{content:"A few words above the list..."}
+.tiles div{font-size:12px}.upbar{margin-top:8px}.upbar progress{width:200px;max-width:100%;vertical-align:middle}.grid th a{color:#fff;font-size:12px}.grid th [aria-current]::after{content:" \25BC";font-size:9px}
+.dayp{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));gap:1px}.days{margin:0;padding:12px;font-size:12px}.days figcaption,.days>div{display:flex;justify-content:space-between;gap:8px;margin:0;color:inherit}
+.days ul{list-style:none;margin:10px 0 4px;padding:0;height:96px;display:grid;grid-template-columns:repeat(30,minmax(0,1fr));border-bottom:1px solid var(--dim)}.days li{position:relative;display:flex;align-items:flex-end;padding:0 1px;outline-offset:-1px}.days i{display:block;width:100%;max-width:14px;margin:auto auto 0;background:var(--link);border-radius:3px 3px 0 0}
+.days li:hover,.days li:focus{background:var(--alt2)}.days li:hover::after,.days li:focus::after{content:attr(data-tip);position:absolute;bottom:100%;left:50%;transform:translateX(-50%);z-index:2;white-space:nowrap;background:var(--head);color:#fff;padding:3px 8px;border-radius:3px;pointer-events:none}.days li:nth-child(-n+6)::after{left:0;transform:none}.days li:nth-child(n+25)::after{left:auto;right:0;transform:none}
+details.a2 summary{cursor:pointer}details.a2 .grid{margin-top:8px}
+@media(max-width:640px){.filel tr>:nth-child(2),.filel tr>:nth-child(5){display:none}}

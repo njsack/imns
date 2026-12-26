@@ -29,6 +29,7 @@ See it live at [imns.dev](https://imns.dev), or [try it on your own machine](#qu
 **Writing**
 - Visual editor with highlighted code blocks, notes, warnings, spoilers and your own BB codes
 - Drafts, scheduled posts, pages, categories and tags
+- Page templates: a list of tools and downloads with reviews, ratings and live GitHub details, or an archive readers can filter by date
 - Earlier versions of every post, and redirects when an address changes
 - Polls, search, a calendar, an RSS feed and a sitemap
 
@@ -42,6 +43,7 @@ See it live at [imns.dev](https://imns.dev), or [try it on your own machine](#qu
 - Two-factor login with recovery codes, or your own login proxy such as Authelia
 - Location and other hidden details are removed from uploaded photos
 - Email through a provider, with settings filled in for the common ones, or sent by IMNS itself
+- Files for readers, up to 100 MB each, with download counts and bandwidth
 - Sidebar widgets, including your GitHub projects with stars and latest release
 - No Composer, no npm, no build step
 
@@ -101,6 +103,8 @@ The control panel is at `/admin`.
 ### Uploads over 2 MB
 
 PHP's default limit is 2 MB. In php.ini set `upload_max_filesize = 10M` and `post_max_size = 12M`, then restart php-fpm.
+
+This is for images. Files under Content > Files are sent in pieces, so they can be larger. If php-fpm has a `request_terminate_timeout`, set it to `900s` so large downloads can finish on slow connections.
 
 ### Try it without a web server
 
@@ -175,6 +179,7 @@ app/sessions.php    visitor sessions, kept in the database
 app/images.php      takes hidden details out of uploaded images
 app/mail.php        sending, provider settings, the email queue and every message sent
 app/widgets.php     sidebar widgets
+app/downloads.php   page templates, files and their statistics
 app/migrate.php     database changes after 1.0
 app/schema.sql      tables as of 1.0 (migrate.php adds the rest)
 ```
