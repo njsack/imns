@@ -1,7 +1,8 @@
 <?php
 declare(strict_types=1);
 /* Every option on the settings pages. Add one here and it gets a form field, a default and storage.
-   Format: key => [type, label, default, help, extra]. Types: text number bool check select area secret banner zone header provider */
+   Format: key => [type, label, default, help, extra]. Types: text number bool check select area secret banner zone header menu provider */
+const MENU_STYLES = ['classic' => 'Classic', 'bar' => 'Polished bar', 'flat' => 'Flat strip', 'tabs' => 'Tabs', 'pills' => 'Pills'];
 function setting_groups(): array {
     $show = ['none' => 'None', 'question' => 'Question and answer', 'image' => 'Image with letters', 'turnstile' => 'Cloudflare Turnstile', 'hcaptcha' => 'hCaptcha', 'recaptcha' => 'Google reCAPTCHA v2 (checkbox)'];
     return [
@@ -15,26 +16,37 @@ function setting_groups(): array {
         'time_format' => ['select', 'Time format', 'h:i A', '', ['h:i A' => '08:14 PM', 'H:i' => '20:14']],
         'week_start' => ['select', 'Calendar week starts on', '0', '', ['0' => 'Sunday', '1' => 'Monday']],
         'revisions_keep' => ['number', 'Versions to keep per post', '25', 'Older ones are removed when you save. 0 keeps every version.'],
+    ]],
+    'notice' => ['Notice and offline', [
         'notice_on' => ['bool', 'Show a notice above the header', '0', 'A slim line across the top of every page. Visitors can close it.'],
         'notice_text' => ['text', 'Notice', '', 'Up to 300 characters. It lies over the top of the header, so one or two lines look best. You can use [b]bold[/b], [i]italic[/i] and [url=/posts]a link[/url]. People who closed it see it again when you change the text.', 300],
         'offline' => ['bool', 'Take the site offline', '0', 'Visitors see the message below. You can still browse while logged in.'],
         'offline_message' => ['area', 'Offline message', 'The board is down for maintenance. Please check back soon.', ''],
     ]],
-    'layout' => ['Layout and style', [
+    'layout' => ['Colors and header', [
         'scheme' => ['select', 'Color scheme', 'blue', 'Each one has a light and a dark version.', ['blue' => 'Classic blue', 'graphite' => 'Graphite', 'green' => 'Phosphor green', 'burgundy' => 'Burgundy', 'github' => 'GitHub', 'nord' => 'Nord', 'solarized' => 'Solarized', 'gruvbox' => 'Gruvbox', 'catppuccin' => 'Catppuccin', 'everforest' => 'Everforest']],
         'theme' => ['select', 'Light or dark', 'auto', '', ['auto' => "Follow the reader's device", 'light' => 'Always light', 'dark' => 'Always dark']],
         'header_style' => ['header', 'Header', 'art', 'The built-in ones follow your color scheme. They stand still for readers whose device asks for less movement.', header_names()],
         'banner_file' => ['banner', 'Banner image', '', 'Fills the header, 128 px tall. About 1180 x 128 works best.'],
         'snow' => ['check', 'Snow', '0', 'Falls across the whole site, but not in the control panel or for readers whose device asks for less movement.', 'Let it snow'],
+    ]],
+    'menu' => ['Menu bar look', [ // shown on the Menu bar page, above the links
+        'menu_style' => ['menu', 'Style', 'classic', 'All of them follow your color scheme. On phones the links stay on one row that slides sideways.', MENU_STYLES],
+        'menu_sticky' => ['bool', 'Keep it in view while scrolling', '0', 'It stays at the top of the screen, on phones too.'],
+        'menu_search' => ['bool', 'Put the search box in the menu', '0', 'Instead of the one in the box below it. Phones keep that one, where there is more room.'],
+    ]],
+    'pages' => ['Front page and posts', [
         'home_full' => ['number', 'Full entries on the front page', '2', ''],
+        'list_size' => ['number', 'Posts per page in the post list', '10', ''],
+        'hot_replies' => ['number', 'Replies for an orange "hot" folder', '15', ''],
         'home_stats' => ['bool', 'Show comment stats under front page posts', '1', 'The comments themselves are on each post\'s own page.'],
         'post_stats' => ['bool', 'Show comment stats on each post\'s own page', '1', 'Between the post and its comments. Pick what the box shows below.'],
         'stats_numbers' => ['bool', 'Comment stats: totals', '1', 'Comments, people, this week and words.'],
         'stats_latest' => ['bool', 'Comment stats: latest reply', '1', 'Who replied last, with a short quote.'],
         'stats_active' => ['bool', 'Comment stats: most active people', '0', 'The four people with the most comments on the post.'],
         'dl_counts' => ['bool', 'Show how often a file was downloaded', '1', 'On pages with the Downloads template.'],
-        'list_size' => ['number', 'Posts per page in the post list', '10', ''],
-        'hot_replies' => ['number', 'Replies for an orange "hot" folder', '15', ''],
+    ]],
+    'bottom' => ['Online list and footer', [
         'show_online' => ['bool', 'Show the "What\'s going on?" box', '1', ''],
         'online_names' => ['bool', 'Give guests a nickname there', '1', 'Such as "Sleepy Daemon". Made up, new every day, and never based on who they are.'],
         'online_bots' => ['bool', 'List crawlers there', '1', 'Search engines and other bots from the last 24 hours, by the name they give themselves.'],
@@ -94,7 +106,7 @@ function setting_groups(): array {
 }
 function setting_defaults(): array {
     static $d = null;
-    if ($d === null) { $d = ['nav_menu' => "Home | /\nAll posts | /posts\nCategories | #cats\nPoll | #poll\nAbout | #about\nWho's online | #online"]; // edited under Site options > Menu bar
+    if ($d === null) { $d = ['nav_menu' => "Home | /\nAll posts | /posts\nCategories | #cats\nPoll | #poll\nAbout | #about\nWho's online | #online"]; // edited under Design > Menu bar
         foreach (setting_groups() as [, $f]) foreach ($f as $k => $x) $d[$k] = $x[2]; }
     return $d;
 }

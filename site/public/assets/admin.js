@@ -9,10 +9,10 @@ all('[data-all]',b=>b.onchange=()=>b.form.querySelectorAll('[name="id[]"]').forE
 all('[data-addopt]',b=>b.onclick=()=>{const d=document.createElement('div');d.innerHTML='<input name="opt[]" maxlength="120" aria-label="New option" placeholder="New option">';document.getElementById('f_opts').append(d);d.firstChild.focus()});
 const a=document.getElementById('f_avatar');if(a)a.onchange=()=>{if(a.files.length)document.querySelector('[name=avatar_type][value=upload]').checked=true};
 /* Menu bar editor: reorder rows and show the result above them. */
-const me=document.getElementById('menued'),bar=document.getElementById('navpv');
+const me=document.getElementById('menued'),bar=document.querySelector('#navpv .ml');
 if(me&&bar){
   const rowsOf=()=>[...me.children],inp=(r,k)=>r.querySelector(`[name$="[${k}]"]`);
-  const draw=()=>{bar.replaceChildren(...rowsOf().filter(r=>inp(r,'label').value.trim()&&!inp(r,'del').checked).sort((a,b)=>inp(a,'pos').value-inp(b,'pos').value).map(r=>{const a=document.createElement('a');a.textContent=inp(r,'label').value;return a}));rowsOf().forEach(r=>r.classList.toggle('gone',inp(r,'del').checked))};
+  const draw=()=>{bar.replaceChildren(...rowsOf().filter(r=>inp(r,'label').value.trim()&&!inp(r,'del').checked).sort((a,b)=>inp(a,'pos').value-inp(b,'pos').value).map(r=>{const a=document.createElement('a');a.textContent=inp(r,'label').value;return a}));bar.firstChild?.setAttribute('aria-current','page');bar.onscroll?.();rowsOf().forEach(r=>r.classList.toggle('gone',inp(r,'del').checked))};
   draw();
   const number=()=>rowsOf().forEach((r,i)=>inp(r,'pos').value=i+1);
   me.addEventListener('input',draw);
@@ -21,6 +21,7 @@ if(me&&bar){
   let n=me.children.length;
   all('[data-addlink]',b=>b.onclick=()=>{const r=me.lastElementChild.cloneNode(true);r.classList.remove('gone');r.querySelectorAll('p').forEach(x=>x.remove());r.querySelectorAll('input').forEach(i=>{i.name=i.name.replace(/\d+/,n);i.type=='checkbox'?i.checked=false:i.value=''});n++;me.append(r);number();inp(r,'label').placeholder='New link';inp(r,'label').focus()});
 }
+all('[name=menu_style]',r=>r.addEventListener('change',()=>{const n=document.getElementById('navpv');if(n)n.className='menu m-'+r.value}));
 /* Sidebar page: reorder rows. The numbers are what gets saved. */
 const wo=document.getElementById('worder');
 if(wo){

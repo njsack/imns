@@ -6,6 +6,15 @@ declare(strict_types=1);
 function nav_items(): array {
     return array_map(function ($x) { $new = str_ends_with($x[1], ' | new'); return [$x[0], $new ? substr($x[1], 0, -6) : $x[1], $new]; }, pairs(setting('nav_menu')));
 }
+/** Which menu link is the current page: its index, and whether it is that page or only the section it belongs to. */
+function nav_here(array $items): array {
+    $p = $GLOBALS['path']; $own = fn($h) => str_starts_with($h, full_url('/')) ? substr($h, strlen(full_url(''))) : $h;
+    foreach ($items as $i => [, $h]) if ($h[0] !== '#' && (rtrim($own($h), '/') ?: '/') === $p) return [$i, 'page'];
+    if (preg_match('~^/(post|category|tag)/~', $p)) foreach ($items as $i => [, $h]) if (rtrim($own($h), '/') === '/posts') return [$i, 'true'];
+    return [-1, ''];
+}
+/** The outside of the menu bar. The links sit in .ml, which slides sideways on phones. */
+function menu_class(): string { return 'menu m-' . (isset(MENU_STYLES[setting('menu_style')]) ? setting('menu_style') : 'classic'); }
 function folder(string $c = ''): string { return '<svg class="fold ' . $c . '" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 6q0-2 2-2h5l2 3h9q2 0 2 2v9q0 2-2 2H4q-2 0-2-2z" stroke="#1f2f57"/><path d="M3 10h18" stroke="#fff" stroke-opacity=".7"/></svg>'; }
 function box(string $title, string $body, string $id = '', bool $h = false): string {
     return '<section class="box"' . ($id ? " id=\"$id\"" : '') . '><div class="cat">' . ($h ? '<h2>' . e($title) . '</h2>' : e($title)) . "</div>$body</section>";
@@ -53,13 +62,13 @@ function page(string $title, string $main, array $o = []): void {
 <?= header_art($style) ?>
 <a href="<?= e(url('/')) ?>"><?= e($site) ?></a><p><?= e(setting('tagline')) ?></p>
 </header>
-<nav class="menu" aria-label="<?= $admin ? 'Control panel' : 'Main' ?>"><?php
+<nav class="<?= $admin ? 'menu' : menu_class() . (on('menu_sticky') ? ' stick' : '') ?>" aria-label="<?= $admin ? 'Control panel' : 'Main' ?>"><?php
     if ($admin) echo $o['tabs'];
-    else foreach (nav_items() as [$l, $h, $new]) echo '<a href="' . e($h[0] === '#' ? (($o['side'] ?? true) === false ? url('/') . $h : $h) : safe_link($h)) . '"' . ($new ? ' target="_blank" rel="noopener"' : '') . '>' . e($l) . '</a>';
+    else { echo '<div class="ml">'; $items = nav_items(); [$cur, $as] = nav_here($items); foreach ($items as $i => [$l, $h, $new]) echo '<a' . ($i === $cur ? " aria-current=\"$as\"" : '') . ' href=""' . e($h[0] === '#' ? (($o['side'] ?? true) === false ? url('/') . $h : $h) : safe_link($h)) . '"' . ($new ? ' target="_blank" rel="noopener"' : '') . '>' . e($l) . '</a>'; echo '</div>'; if (on('menu_search')) echo '<form class="mq" action="' . e(url('/posts')) . '" role="search"><input name="q" type="search" value="' . e($q) . '" placeholder="Search posts" aria-label="Search posts"><button class="btn">Go</button></form>'; }
     ?></nav>
 <?php if ($flash): foreach ($flash as [$k, $m]): ?><div class="box msg <?= e($k) ?>" role="status"><div class="a1"><?= e($m) ?></div></div>
 <?php endforeach; endif ?>
-<div class="box" id="crumb">
+<div class="box<?= !$admin && on('menu_search') ? ' nofind' : '' ?>" id="crumb">
  <div class="a1"><small><a href="<?= e(url('/')) ?>"><?= e($site) ?></a><?php foreach ($o['crumb'] ?? [] as [$l, $h]) echo ' &gt; <a href="' . e($h) . '">' . e($l) . '</a>'; ?></small><h1><?= e($o['h1'] ?? $title) ?></h1></div>
 <?php if ($admin): ?> <div class="a2 s welcome">Welcome, <b><?= e($u['display_name']) ?></b>.<form method="post" action="<?= e(url('/admin/logout')) ?>"><?= csrf_field() ?><a href="<?= e(url('/')) ?>">View site</a> <button class="linkish">Log out</button></form></div>
 <?php else: ?> <form class="a2 s" id="find" action="<?= e(url('/posts')) ?>"><label for="q"><b>Search posts</b></label><div class="frow"><input id="q" name="q" type="search" value="<?= e($q) ?>" placeholder="bash, systemd..."><button class="btn">Go</button></div></form>

@@ -33,14 +33,15 @@ function cp(string $title, string $main, array $o = []): void {
     $pend = (int)val("SELECT COUNT(*) FROM comments WHERE status='pending'");
     $menu = ['Content' => ['' => 'Dashboard', 'posts/new' => 'Write a post', 'posts' => 'Posts', 'pages' => 'Pages', 'categories' => 'Categories', 'media' => 'Images', 'files' => 'Files', 'polls' => 'Polls'],
         'Community' => ['comments' => 'Comments' . ($pend ? " ($pend)" : ''), 'settings/comments' => 'Comment options', 'settings/spam' => 'Spam filter', 'settings/captcha' => 'Captcha'],
-        'Site options' => ['settings/general' => 'General', 'menu' => 'Menu bar', 'widgets' => 'Sidebar', 'settings/layout' => 'Layout and style', 'settings/feeds' => 'Feed and search engines', 'settings/email' => 'Email', 'redirects' => 'Redirects', 'bbcodes' => 'BB codes'],
+        'Design' => ['settings/layout' => 'Colors and header', 'menu' => 'Menu bar', 'widgets' => 'Sidebar', 'settings/pages' => 'Front page and posts', 'settings/bottom' => 'Online list and footer'],
+        'Site options' => ['settings/general' => 'General', 'settings/notice' => 'Notice and offline', 'settings/feeds' => 'Feed and search engines', 'settings/email' => 'Email', 'redirects' => 'Redirects', 'bbcodes' => 'BB codes'],
         'You' => ['profile' => 'Profile and avatar', 'security' => 'Two-factor login', 'settings/login' => 'Login options']];
     $here = trim(substr($GLOBALS['path'], 6), '/'); if ($here === 'settings') $here = 'settings/general';
     $best = $here; if (!in_array($here, array_merge(...array_map('array_keys', array_values($menu))), true)) $best = explode('/', $here)[0];
     // The groups are tabs across the top; beside the page is only the list for the current one.
     $group = 'Content'; foreach ($menu as $g => $l) foreach ($l as $k => $t) if ((string)$k === $best) $group = $g;
-    $tabs = ''; foreach ($menu as $g => $l) { $k = (string)array_key_first($l); $tabs .= '<a href="' . e(url('/admin' . ($k !== '' ? "/$k" : ''))) . '"' . ($g === $group ? ' aria-current="true"' : '') . '>' . e($g . ($g === 'Community' && $pend ? " ($pend)" : '')) . '</a>'; }
-    $tabs .= '<a class="write" href="' . e(url('/admin/posts/new')) . '">Write<span> a post</span></a>';
+    $tabs = '<div class="ml">'; foreach ($menu as $g => $l) { $k = (string)array_key_first($l); $tabs .= '<a href="' . e(url('/admin' . ($k !== '' ? "/$k" : ''))) . '"' . ($g === $group ? ' aria-current="true"' : '') . '>' . e($g . ($g === 'Community' && $pend ? " ($pend)" : '')) . '</a>'; }
+    $tabs .= '</div><a class="write" href="' . e(url('/admin/posts/new')) . '">Write<span> a post</span></a>';
     $i = ''; foreach ($menu[$group] as $k => $t) $i .= '<a class="a1' . ((string)$k === $best ? ' on' : '') . '"' . ((string)$k === $best ? ' aria-current="page"' : '') . ' href="' . e(url('/admin' . ($k ? "/$k" : ''))) . '">' . folder((string)$k === $best ? 'hot' : '') . e($t) . '</a>';
     page($title, $main, $o + ['menu' => box($group, "<div class=\"rows catl\">$i</div>"), 'tabs' => $tabs, 'crumb' => [['Control panel', url('/admin')]], 'js' => ['admin.js']]);
 }
@@ -55,6 +56,11 @@ function bool_in(string $k, bool $v): string { return '<label class="yn"><input 
 function header_in(string $k, string $v, array $o): string {
     $h = ''; $b = setting('banner_file');
     foreach ($o as $a => $n) $h .= '<label class="hopt"><span class="hv"' . ($a === 'image' && $b !== '' ? ' style="background-image:url(\'' . e(url("/uploads/$b")) . '\')"' : '') . '>' . header_art($a) . '</span><span><input type="radio"' . ($a === array_key_first($o) ? ' id="f_' . $k . '"' : '') . ' name="' . $k . '" value="' . e($a) . '"' . ($a === $v ? ' checked' : '') . '> ' . e($n) . '</span></label>';
+    return "<div class=\"hpick\">$h</div>";
+}
+/** Pick a menu bar the same way. */
+function menu_in(string $k, string $v, array $o): string {
+    $h = ''; foreach ($o as $a => $n) $h .= '<label class="hopt"><span class="mv2" aria-hidden="true"><span class="menu m-' . e($a) . '"><span class="ml"><a>Home</a><a aria-current="page">Posts</a><a>About</a></span></span></span><span><input type="radio"' . ($a === array_key_first($o) ? ' id="f_' . $k . '"' : '') . ' name="' . $k . '" value="' . e($a) . '"' . ($a === $v ? ' checked' : '') . '> ' . e($n) . '</span></label>';
     return "<div class=\"hpick\">$h</div>";
 }
 function form(string $title, string $fields, string $button = 'Save', string $extra = '', bool $files = false): string {
@@ -123,8 +129,22 @@ function remove_sample(): never {
 }
 
 /* ---- Settings ---- */
+function setting_fields(array $fields): string {
+    $h = '';
+    foreach ($fields as $k => $f) {
+        [$type, $label, , $help] = $f; $v = setting($k);
+        $in = match ($type) {
+            'text' => text_in($k, $v, 'maxlength="' . ($f[4] ?? 190) . '"'), 'header' => header_in($k, $v, $f[4]), 'menu' => menu_in($k, $v, $f[4]), 'check' => '<label class="yn"><input type="checkbox" id="f_' . $k . '" name="' . $k . '" value="1"' . ($v === '1' ? ' checked' : '') . '> ' . e($f[4]) . '</label>', 'area' => area_in($k, $v, $k === 'nav_menu' ? 7 : 4), 'bool' => bool_in($k, $v === '1'), 'select' => select_in($k, $v, $f[4]),
+            'provider' => str_replace('<select ', '<select data-presets="' . e(json_encode(mail_providers())) . '" ', select_in($k, $v, $f[4])) . '<p class="s dim" id="phint">' . e(mail_providers()[$v]['hint'] ?? '') . '</p>',
+            'number' => text_in($k, $v, 'type="number" min="0" class="num"'), 'secret' => text_in($k, '', 'type="password" autocomplete="off" placeholder="' . ($v !== '' ? 'Saved' : 'Not set') . '"'),
+            'zone' => select_in($k, $v, array_combine(DateTimeZone::listIdentifiers(), array_map(fn($z) => str_replace('_', ' ', $z), DateTimeZone::listIdentifiers()))) . '<p class="s dim">Local time now: ' . e(when(now())) . '</p>',
+            'banner' => ($v ? '<img class="ban" src="' . e(url("/uploads/$v")) . '" alt="Current banner"><label class="yn"><input type="checkbox" name="' . $k . '_clear" value="1"> Remove it</label><br>' : '') . '<input id="f_' . $k . '" type="file" name="' . $k . '" accept="image/*">' };
+        $h .= field($k, $label, $in, $help);
+    }
+    return $h;
+}
 function settings_page(string $g, bool $save): void {
-    [$title, $fields] = setting_groups()[$g]; $err = [];
+    [$title, $fields] = setting_groups()[$g]; $err = []; if ($g === 'menu' && !$save) redirect(url('/admin/menu'));
     if ($save && post('do') === 'test' && $g === 'email') { mail_test(); redirect(url('/admin/settings/email')); }
     if ($save && $g === 'spam' && in_array(post('do'), ['forget', 'try'], true)) spam_action(post('do'));
     if ($save && post('do') === 'test') { $r = captcha_ok(); flash($r === true ? 'Captcha passed. It works.' : $r, $r === true ? 'ok' : 'warn'); redirect(url("/admin/settings/$g")); }
@@ -136,7 +156,7 @@ function settings_page(string $g, bool $save): void {
             [$type, $label] = $f; $v = post($k);
             if ($type === 'bool' || $type === 'check') $v = $v === '1' ? '1' : '0';
             elseif ($type === 'number') { if (!ctype_digit($v)) { $err[] = "$label needs a whole number."; continue; } $v = (string)min((int)$v, 1000000); }
-            elseif (in_array($type, ['select', 'header', 'provider'], true) && !isset($f[4][$v])) continue;
+            elseif (in_array($type, ['select', 'header', 'menu', 'provider'], true) && !isset($f[4][$v])) continue;
             elseif ($type === 'text' && mb_strlen($v) > ($f[4] ?? 1000)) { $err[] = "$label can have up to " . ($f[4] ?? 1000) . ' characters.'; continue; }
             elseif ($type === 'zone' && !in_array($v, DateTimeZone::listIdentifiers(), true)) { $err[] = 'Pick a time zone from the list.'; continue; }
             elseif ($type === 'secret' && $v === '') continue;
@@ -172,20 +192,10 @@ function settings_page(string $g, bool $save): void {
         if ($g === 'login' && array_diff_assoc($new, $was)) mail_security('Your login options were changed.');
         if ($g === 'email' && $told !== '' && $told !== setting('admin_email')) mail_security('The address for notices from your blog was changed.', $told);
         if ($g === 'login' && external_auth() && val("SELECT 1 FROM widgets WHERE type='html' AND enabled=1 AND config LIKE '%\"mode\":\"page\"%' LIMIT 1")) flash('Widgets with full access to the page are off while external login is on.', 'warn');
-        if (!$err) { flash('Settings saved.'); redirect(url("/admin/settings/$g")); }
+        if (!$err) { flash('Settings saved.'); redirect(url($g === 'menu' ? '/admin/menu' : "/admin/settings/$g")); }
         array_unshift($err, 'Everything else was saved, but:');
     }
-    $h = '';
-    foreach ($fields as $k => $f) {
-        [$type, $label, , $help] = $f; $v = setting($k);
-        $in = match ($type) {
-            'text' => text_in($k, $v, 'maxlength="' . ($f[4] ?? 190) . '"'), 'header' => header_in($k, $v, $f[4]), 'check' => '<label class="yn"><input type="checkbox" id="f_' . $k . '" name="' . $k . '" value="1"' . ($v === '1' ? ' checked' : '') . '> ' . e($f[4]) . '</label>', 'area' => area_in($k, $v, $k === 'nav_menu' ? 7 : 4), 'bool' => bool_in($k, $v === '1'), 'select' => select_in($k, $v, $f[4]),
-            'provider' => str_replace('<select ', '<select data-presets="' . e(json_encode(mail_providers())) . '" ', select_in($k, $v, $f[4])) . '<p class="s dim" id="phint">' . e(mail_providers()[$v]['hint'] ?? '') . '</p>',
-            'number' => text_in($k, $v, 'type="number" min="0" class="num"'), 'secret' => text_in($k, '', 'type="password" autocomplete="off" placeholder="' . ($v !== '' ? 'Saved' : 'Not set') . '"'),
-            'zone' => select_in($k, $v, array_combine(DateTimeZone::listIdentifiers(), array_map(fn($z) => str_replace('_', ' ', $z), DateTimeZone::listIdentifiers()))) . '<p class="s dim">Local time now: ' . e(when(now())) . '</p>',
-            'banner' => ($v ? '<img class="ban" src="' . e(url("/uploads/$v")) . '" alt="Current banner"><label class="yn"><input type="checkbox" name="' . $k . '_clear" value="1"> Remove it</label><br>' : '') . '<input id="f_' . $k . '" type="file" name="' . $k . '" accept="image/*">' };
-        $h .= field($k, $label, $in, $help);
-    }
+    $h = setting_fields($fields);
     if ($g === 'login' && config('auth') === 'internal') $h = '<div class="a1"><b>config.php keeps the IMNS login on.</b> Remove the auth line there to use external login.</div>' . $h;
     $out = errors($err) . form($title, $h, 'Save changes', '', true);
     if ($g === 'email') $out .= mail_panel();
@@ -375,7 +385,8 @@ function menu_page(bool $w): void {
     $h = ''; foreach ($items as $i => $m) $h .= $line($i, $m);
     $h .= $line(count($items), ['', '', false]);
     $list = '<datalist id="goto">'; foreach ($goto as $k => $l) $list .= '<option value="' . e($k) . '">' . e($l) . '</option>';
-    cp('Menu bar', errors($err) . form('Menu bar links', '<div class="menu" id="navpv" aria-hidden="true"></div><div class="a2 s">This is how your menu will look. It changes as you type. Pick a page from the Link list, or enter any address. Links starting with # jump to a box on the page.</div><div class="rows" id="menued">' . $h . '</div>' . $list . '</datalist>', 'Save menu', '<button type="button" class="btn" data-addlink>Add link</button><span class="sp"></span><button class="btn" name="do" value="reset" data-sure="Replace your menu with the original links?">Reset to original</button>'));
+    [$look, $lf] = setting_groups()['menu'];
+    cp('Menu bar', errors($err) . str_replace('method="post"', 'method="post" action="' . e(url('/admin/settings/menu')) . '"', form($look, setting_fields($lf), 'Save look')) . form('Menu bar links', '<div class="' . menu_class() . '" id="navpv" aria-hidden="true"><div class="ml"></div></div><div class="a2 s">This is how your menu will look. It changes as you type. Pick a page from the Link list, or enter any address. Links starting with # jump to a box on the page.</div><div class="rows" id="menued">' . $h . '</div>' . $list . '</datalist>', 'Save menu', '<button type="button" class="btn" data-addlink>Add link</button><span class="sp"></span><button class="btn" name="do" value="reset" data-sure="Replace your menu with the original links?">Reset to original</button>'));
 }
 
 /* ---- Comments ---- */

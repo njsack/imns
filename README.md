@@ -22,6 +22,7 @@ See it live at [imns.dev](https://imns.dev), or [try it on your own machine](#qu
 **The look**
 - Ten color schemes, each in light and dark: Classic blue, Graphite, Phosphor green, Burgundy, GitHub, Nord, Solarized, Gruvbox, Catppuccin and Everforest
 - Eight animated headers, or your own banner
+- Five menu bar styles, which can stay in view while scrolling
 - A "What's going on?" box that names guests ("Sleepy Daemon") and lists visiting crawlers
 - A notice bar, and snow, because it was that kind of web
 - Works on phones, and stands still for readers who ask for less movement
@@ -58,7 +59,7 @@ See it live at [imns.dev](https://imns.dev), or [try it on your own machine](#qu
 
 ### Control panel
 
-![The layout and style page in the control panel](docs/images/control-panel.webp)
+![The colors and header page in the control panel](docs/images/control-panel.webp)
 
 ## Quick start
 
@@ -131,7 +132,7 @@ Add your own under Site options > BB codes. To add a highlight language, append 
 
 ## Sidebar widgets
 
-Site options > Sidebar turns boxes on and off, orders them and adds new ones. Scripts in a Custom HTML widget are blocked unless you choose otherwise:
+Design > Sidebar turns boxes on and off, orders them and adds new ones. Scripts in a Custom HTML widget are blocked unless you choose otherwise:
 
 - **Sealed-off frame** suits badges, embeds and most ads. The code cannot reach the blog or its cookies.
 - **Full access** is for Google AdSense, which does not allow frames. Pages showing it use a nonce-based policy, and it never runs while you are logged in.
