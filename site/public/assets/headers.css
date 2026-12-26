@@ -1,4 +1,5 @@
 /* Built-in header artwork from headers.php. Scheme colors come from the variables in style.css. */
+/* SPDX-License-Identifier: MIT, Copyright (c) 2026 njsack */
 .ha{--scr:color-mix(in srgb,var(--top1) 42%,#05070c);font:11.500px ui-monospace,"DejaVu Sans Mono",Menlo,Consolas,monospace;fill:none}
 .ha text{fill:#dbe4f8;white-space:pre}.ha .g{fill:#6fe08b}.ha .o{fill:#ff9a4a}.ha .d{fill:#93a1bf}.ha .c{fill:color-mix(in srgb,var(--fold) 60%,#fff)}
 .ha .ti{fill:#26304a;font-size:10px}.ha .scr{fill:var(--scr);stroke:#dbe4f8;stroke-width:2}.ha .bar{fill:#cfd8ea}.ha .shade{fill:#00000040}.ha .pr{stroke:#6fe08b;stroke-width:4;stroke-linecap:round;stroke-linejoin:round}

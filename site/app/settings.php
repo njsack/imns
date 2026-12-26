@@ -1,8 +1,11 @@
 <?php
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 njsack
 declare(strict_types=1);
 /* Every option on the settings pages. Add one here and it gets a form field, a default and storage.
    Format: key => [type, label, default, help, extra]. Types: text number bool check select area secret banner zone header menu provider */
 const MENU_STYLES = ['classic' => 'Classic', 'bar' => 'Polished bar', 'flat' => 'Flat strip', 'tabs' => 'Tabs', 'pills' => 'Pills'];
+/** Every option, by page. */
 function setting_groups(): array {
     $show = ['none' => 'None', 'question' => 'Question and answer', 'image' => 'Image with letters', 'turnstile' => 'Cloudflare Turnstile', 'hcaptcha' => 'hCaptcha', 'recaptcha' => 'Google reCAPTCHA v2 (checkbox)'];
     return [
@@ -104,6 +107,7 @@ function setting_groups(): array {
         'auth_user' => ['text', 'External username', '', 'Only this user can open the control panel with external login. ' . (proxy_user() !== '' ? 'Your proxy says you are: ' . proxy_user() : 'Your proxy is not sending a username right now.')],
     ]]];
 }
+/** The default of every option. */
 function setting_defaults(): array {
     static $d = null;
     if ($d === null) { $d = ['nav_menu' => "Home | /\nAll posts | /posts\nCategories | #cats\nPoll | #poll\nAbout | #about\nWho's online | #online"]; // edited under Design > Menu bar

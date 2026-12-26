@@ -1,13 +1,17 @@
 <?php
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 njsack
 declare(strict_types=1);
 /* Time-based one-time codes (RFC 6238) and recovery codes. */
 
+/** The way authenticator apps want the secret written. */
 function base32(string $bin): string {
     $a = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'; $bits = ''; $o = '';
     foreach (str_split($bin) as $c) $bits .= str_pad(decbin(ord($c)), 8, '0', STR_PAD_LEFT);
     foreach (str_split($bits, 5) as $b) $o .= $a[bindec(str_pad($b, 5, '0'))];
     return $o;
 }
+/** The 6-digit code for a 30-second step. */
 function totp_at(string $secret, int $step): string {
     $h = hash_hmac('sha1', pack('J', $step), $secret, true); $o = ord($h[19]) & 15;
     return str_pad((string)((unpack('N', substr($h, $o, 4))[1] & 0x7fffffff) % 1000000), 6, '0', STR_PAD_LEFT);
@@ -20,6 +24,7 @@ function totp_step(string $secret, string $code): int {
 }
 /* The secret is stored encrypted with app_key, so a leaked database dump does not give it away. */
 function seal(string $s): string { $iv = random_bytes(12); $c = openssl_encrypt($s, 'aes-256-gcm', hash('sha256', 'totp|' . config('app_key'), true), OPENSSL_RAW_DATA, $iv, $tag); return base64_encode($iv . $tag . $c); }
+/** Reads what seal() made. Empty when the app_key is another one. */
 function unseal(string $s): string { $b = (string)base64_decode($s); return strlen($b) < 29 ? '' : (string)openssl_decrypt(substr($b, 28), 'aes-256-gcm', hash('sha256', 'totp|' . config('app_key'), true), OPENSSL_RAW_DATA, substr($b, 0, 12), substr($b, 12, 16)); }
 
 /** Check a 6-digit code or a recovery code. Each one works a single time. */
@@ -34,7 +39,9 @@ function second_factor_ok(array $u, string $in): bool {
     if (count($keep) === count($left)) return false;
     return q('UPDATE users SET recovery_codes=? WHERE id=? AND recovery_codes=?', [json_encode(array_values($keep)), $u['id'], $u['recovery_codes']])->rowCount() === 1;
 }
+/** Recovery codes are stored like this, never as they are. */
 function recovery_hash(string $c): string { return hash_hmac('sha256', $c, (string)config('app_key')); }
+/** Makes ten new codes and forgets the old ones. They can be shown only now. */
 function new_recovery_codes(int $uid): array {
     $codes = []; $abc = 'abcdefghjkmnpqrstuvwxyz23456789';
     for ($i = 0; $i < 10; $i++) { $c = ''; for ($k = 0; $k < 10; $k++) $c .= $abc[random_int(0, strlen($abc) - 1)]; $codes[] = $c; }
@@ -42,6 +49,7 @@ function new_recovery_codes(int $uid): array {
     return array_map(fn($c) => substr($c, 0, 5) . '-' . substr($c, 5), $codes);
 }
 
+/** Turns two-factor login on or off, and makes new recovery codes. */
 function security_page(bool $w): void {
     $u = user(); $on = $u['totp_secret'] !== ''; $err = []; $id = (int)$u['id'];
     if ($w) {
@@ -78,5 +86,7 @@ function security_page(bool $w): void {
     }
     cp('Two-factor login', errors($err) . $h, ['js' => ['qrcode.js', 'admin.js']]);
 }
+/** The account as it is in the database right now. */
 function user_fresh(int $id): array { return row('SELECT * FROM users WHERE id=?', [$id]); }
+/** Counts wrong codes per account, whatever address they come from. */
 function twofa_key(int $uid): string { return hash_hmac('sha256', "2fa|$uid", (string)config('app_key')); }

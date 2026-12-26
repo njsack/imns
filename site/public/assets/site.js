@@ -1,4 +1,5 @@
 /* Reader-side behavior: collapsing boxes, quick reply, code colors, previews. */
+/* SPDX-License-Identifier: MIT, Copyright (c) 2026 njsack */
 {
 const all=(s,f)=>document.querySelectorAll(s).forEach(f),$=i=>document.getElementById(i);
 let shut=[];try{shut=JSON.parse(localStorage.getItem('imns-shut'))||[]}catch{}
@@ -15,11 +16,13 @@ all('.menu>.ml',m=>{
   const fade=()=>{const x=m.scrollLeft,end=m.scrollWidth-m.clientWidth;m.classList.toggle('l',x>4);m.classList.toggle('r',end-x>4)};
   m.onscroll=fade;new ResizeObserver(fade).observe(m);const c=m.querySelector('[aria-current]');if(c)m.scrollLeft=c.offsetLeft-m.offsetLeft-(m.clientWidth-c.offsetWidth)/2;fade();
 });
+// Colors the code blocks and gives each one a Copy button
 const colors=root=>root.querySelectorAll('pre code[class^=language-]').forEach(c=>{
   if(window.hljs&&c.className!='language-plaintext'&&!c.dataset.highlighted)hljs.highlightElement(c);
   const w=c.closest('.codew');if(!w||w.querySelector('.copy'))return;
   const b=document.createElement('button');b.type='button';b.className='copy';b.textContent='Copy';b.onclick=()=>copy(c.textContent,b);w.append(b);
 });
+// Copies text and says so on the button. Without HTTPS the browser needs the older way
 function copy(t,b){const old=b.textContent,done=m=>{b.textContent=m;setTimeout(()=>b.textContent=old,1500)};
   if(navigator.clipboard)navigator.clipboard.writeText(t).then(()=>done('Copied'),()=>done('Copy failed'));
   else{const a=document.createElement('textarea');a.value=t;document.body.append(a);a.select();done(document.execCommand('copy')?'Copied':'Copy failed');a.remove()}}

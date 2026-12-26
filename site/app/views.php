@@ -1,4 +1,6 @@
 <?php
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 njsack
 declare(strict_types=1);
 /* Page frame, sidebar boxes and shared pieces of the board layout. */
 
@@ -15,7 +17,9 @@ function nav_here(array $items): array {
 }
 /** The outside of the menu bar. The links sit in .ml, which slides sideways on phones. */
 function menu_class(): string { return 'menu m-' . (isset(MENU_STYLES[setting('menu_style')]) ? setting('menu_style') : 'classic'); }
+/** The folder icon. 'hot' makes it orange. */
 function folder(string $c = ''): string { return '<svg class="fold ' . $c . '" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 6q0-2 2-2h5l2 3h9q2 0 2 2v9q0 2-2 2H4q-2 0-2-2z" stroke="#1f2f57"/><path d="M3 10h18" stroke="#fff" stroke-opacity=".7"/></svg>'; }
+/** The box everything sits in: a title bar and a body. $h makes the title a heading. */
 function box(string $title, string $body, string $id = '', bool $h = false): string {
     return '<section class="box"' . ($id ? " id=\"$id\"" : '') . '><div class="cat">' . ($h ? '<h2>' . e($title) . '</h2>' : e($title)) . "</div>$body</section>";
 }
@@ -94,6 +98,7 @@ foreach ($o['js'] ?? [] as $j): ?><script<?= $ns ?> src="<?= e(asset($j)) ?>"></
 }
 
 /* ---- Sidebar ---- */
+/** These six are the built-in sidebar boxes. widget_html() calls them. An empty answer means there is nothing to show. */
 function side_about(): string {
     $o = owner();
     return box('About', '<div class="a1 about">' . avatar_user($o) . '<div><b>' . e($o['display_name']) . '</b>' . ($o['location'] !== '' ? '<br><span class="dim">' . e($o['location']) . '</span>' : '') . '</div>' . ($o['bio'] ? '<p>' . nl2br(e($o['bio'])) . '</p>' : '') . '</div>', 'about');
@@ -137,6 +142,7 @@ function side_cal(): string {
 }
 
 /* ---- Polls ---- */
+/** A poll with its options. */
 function get_poll(int $id): ?array {
     $p = row('SELECT * FROM polls WHERE id=?', [$id]);
     if ($p) $p['options'] = rows('SELECT * FROM poll_options WHERE poll_id=? ORDER BY position, id', [$id]);
@@ -146,7 +152,9 @@ function side_poll(): string {
     $id = val('SELECT id FROM polls WHERE in_sidebar=1 ORDER BY id DESC LIMIT 1');
     return $id ? box('Poll', poll_html(get_poll((int)$id), 's'), 'poll') : '';
 }
+/** Has this visitor voted? */
 function has_voted(int $id): bool { return isset($_COOKIE["imns_poll_$id"]) || val('SELECT 1 FROM poll_votes WHERE poll_id=? AND voter=?', [$id, visitor("poll$id")]); }
+/** A poll: the form, or the results after a vote. $where tells the sidebar and a post apart. */
 function poll_html(array $p, string $where): string {
     $id = (int)$p['id']; $closed = $p['closes_at'] && $p['closes_at'] <= now(); $voted = has_voted($id);
     $h = '<div class="a2"><b>' . e($p['question']) . '</b></div>';
@@ -167,6 +175,7 @@ const CRAWLERS = ['Googlebot' => 'Googlebot', 'GoogleOther' => 'GoogleOther', 'b
     'GPTBot' => 'GPTBot', 'OAI-SearchBot' => 'OAI-SearchBot', 'ChatGPT-User' => 'ChatGPT', 'ClaudeBot' => 'ClaudeBot', 'Claude-' => 'Claude', 'Perplexity' => 'PerplexityBot', 'Amazonbot' => 'Amazonbot', 'Bytespider' => 'Bytespider', 'meta-external' => 'Meta crawler', 'CCBot' => 'Common Crawl', 'archive.org_bot' => 'Internet Archive',
     'AhrefsBot' => 'AhrefsBot', 'SemrushBot' => 'SemrushBot', 'MJ12bot' => 'MJ12bot', 'DotBot' => 'DotBot', 'facebookexternalhit' => 'Facebook preview', 'Discordbot' => 'Discord preview', 'Slackbot' => 'Slack preview', 'TelegramBot' => 'Telegram preview', 'Twitterbot' => 'X preview', 'LinkedInBot' => 'LinkedIn preview', 'WhatsApp' => 'WhatsApp preview', 'Mastodon' => 'Mastodon preview',
     'UptimeRobot' => 'UptimeRobot', 'curl/' => 'curl', 'Wget' => 'Wget', 'python' => 'A Python script', 'Go-http-client' => 'A Go program'];
+/** The name of a crawler, or nothing for a person. */
 function crawler(string $ua): string {
     foreach (CRAWLERS as $k => $n) if (stripos($ua, $k) !== false) return $n;
     return trim($ua) === '' || preg_match('/(?<!cu)bot\b|crawl|spider|monitor/i', $ua) ? 'Unknown crawler' : ''; // Cubot is a phone
@@ -185,6 +194,7 @@ function guest_name(string $visitor, array $taken): string {
     for ($i = 0; $i < 576; $i++) { $k = ($n + $i) % 576; $name = $a[intdiv($k, 24)] . ' ' . $b[$k % 24]; if (!in_array($name, $taken, true)) break; }
     return $name;
 }
+/** Who is online, at the bottom of the page. */
 function online_box(): string {
     $on = rows("SELECT o.visitor, o.user_id, u.display_name FROM online o LEFT JOIN users u ON u.id=o.user_id WHERE o.seen>? AND o.bot='' ORDER BY o.visitor", [now(-900)]);
     $m = array_unique(array_filter(array_column($on, 'display_name'))); $g = count(array_filter($on, fn($x) => !$x['user_id'])); $n = count($m) + $g;

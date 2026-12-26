@@ -1,5 +1,9 @@
 <?php
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 njsack
 declare(strict_types=1);
+/* What the installer puts into a new blog. */
+/** What every new blog gets: categories and a few BB codes. */
 function seed_basics(): void {
     foreach (['Linux administration' => 'Servers, services and shell work', 'Code development' => 'PHP, SQL and scripts', 'Tools' => 'Editors, utilities and workflow', 'Site news' => 'About this blog'] as $n => $d) { static $i = 0; insert('categories', ['name' => $n, 'slug' => slugify($n), 'description' => $d, 'position' => ++$i]); }
     foreach ([
@@ -9,6 +13,7 @@ function seed_basics(): void {
         ['man', 'Manual page link', '<a href="https://manpages.debian.org/{text}.{urloption}" rel="noopener"><code>{param}({option})</code></a>', 1, 0, 1],
     ] as $t) insert('custom_tags', array_combine(['tag', 'label', 'html', 'takes_option', 'is_block', 'in_comments'], $t));
 }
+/** Sample posts, comments and a poll, if you asked for them. The control panel can remove them again. */
 function seed_sample(int $uid): void {
     $cat = array_column(rows('SELECT id, slug FROM categories'), 'id', 'slug'); $ids = [];
     $poll = insert('polls', ['question' => 'What do you run on your servers?', 'in_sidebar' => 1, 'created_at' => now()]);

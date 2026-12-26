@@ -1,12 +1,16 @@
 <?php
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 njsack
 declare(strict_types=1);
 /* Everything readers can reach. */
 
 /** SQL for "readers can see this". Pages are left out unless $type is '' (both) or 'page'. */
 function live(string $a, string $type = 'post'): string { return ($type ? "$a.type='$type' AND " : '') . "$a.status='published' AND $a.published_at<='" . now() . "'"; }
 const POST_COLS = "p.*, c.name cat, c.slug cat_slug, (SELECT COUNT(*) FROM comments k WHERE k.post_id=p.id AND k.status='approved') replies";
+/** Posts or pages with their category and number of replies. $tail is the order and limit. */
 function post_rows(string $where, array $a, string $tail): array { return rows('SELECT ' . POST_COLS . " FROM posts p LEFT JOIN categories c ON c.id=p.category_id WHERE $where $tail", $a); }
 
+/** Opens the right page for an address, or the offline message. */
 function public_route(string $path, string $method): void {
     if ($path === '/captcha.png') captcha_png();
     if (on('offline') && !user() && !($path === '/robots.txt')) {
@@ -28,6 +32,7 @@ function public_route(string $path, string $method): void {
 }
 
 /* ---- Pages ---- */
+/** The front page: full posts, then the list of all posts. */
 function home(): void {
     $GLOBALS['curCat'] = '';
     $posts = post_rows(live('p'), [], 'ORDER BY p.sticky DESC, p.published_at DESC LIMIT ' . num('home_full', 0, 20));
@@ -36,6 +41,7 @@ function home(): void {
     if (!$posts && num('home_full')) $h = '<div class="box"><div class="cat">Nothing here yet</div><div class="a1 post"><p>The first post is on its way.</p></div></div>';
     page(setting('site_name'), $h . list_box([], 'All posts'), ['h1' => 'Latest entries', 'canonical' => '/']);
 }
+/** One post with its comments. The owner also sees drafts and scheduled posts. */
 function show_post(string $slug): void {
     $p = post_rows("p.type='post' AND p.slug=?" . (user() ? '' : ' AND ' . live('p')), [$slug], '')[0] ?? null;
     if (!$p) fail(404, 'That post does not exist, or it has been taken down.');
@@ -49,6 +55,7 @@ function show_post(string $slug): void {
     if ($older || $newer) $h .= '<div class="box pn"><div class="a1">' . ($older ? '<small>Older</small><br><a href="' . e(post_url($older)) . '">' . e($older['title']) . '</a>' : '') . '</div><div class="a1">' . ($newer ? '<small>Newer</small><br><a href="' . e(post_url($newer)) . '">' . e($newer['title']) . '</a>' : '') . '</div></div>';
     page($p['title'], $h . comments_box($p), ['crumb' => $p['cat'] ? [[$p['cat'], url('/category/' . $p['cat_slug'])]] : [], 'desc' => excerpt_of($p), 'canonical' => '/post/' . $p['slug'], 'noindex' => !$isLive]);
 }
+/** One page, with what its template adds. */
 function show_page(string $slug): void {
     $p = post_rows("p.type='page' AND p.slug=?" . (user() ? '' : ' AND ' . live('p', 'page')), [$slug], '')[0] ?? null;
     if (!$p) fail(404, 'That page does not exist. It may have been moved or removed.');
@@ -62,6 +69,7 @@ function show_page(string $slug): void {
     $h .= match ($tpl) { 'downloads' => downloads_box($p), 'archive' => archive_box($p), default => '' };
     page($p['title'], $h . comments_box($p), ['desc' => excerpt_of($p), 'canonical' => '/' . $p['slug'], 'noindex' => !$isLive]);
 }
+/** A list of posts: all, one category, one tag, one day or a search. */
 function show_list(array $f): void {
     $title = 'All posts'; $canon = '/posts';
     if (isset($f['cat'])) { $c = row('SELECT * FROM categories WHERE slug=?', [$f['cat']]) ?? fail(404, 'That category does not exist.'); $title = $c['name']; $GLOBALS['curCat'] = $f['cat']; $canon = '/category/' . $f['cat']; }
@@ -73,6 +81,7 @@ function show_list(array $f): void {
 }
 
 /* ---- Pieces ---- */
+/** A post. On the front page it stops at the "read more" line. */
 function post_box(array $p, bool $home): string {
     static $us = []; $u = $us[$p['user_id']] ??= row('SELECT * FROM users WHERE id=?', [$p['user_id']]);
     static $n = null; $n ??= val('SELECT COUNT(*) FROM posts p WHERE ' . live('p'));
@@ -91,6 +100,7 @@ function post_box(array $p, bool $home): string {
         . ($st['show'] ? '<a class="btn" href="' . e($home ? post_url($p) : '') . '#comments">Comments (' . $p['replies'] . ')</a>' : '')
         . ($st['open'] ? '<a class="btn" href="' . e(post_url($p)) . '#reply" data-quote data-who="' . e($u['display_name']) . '" data-text="' . e($plain) . '">Quote</a>' : '') . '</div></article>';
 }
+/** Do comments show on this post, are they open, and if not, why? */
 function comment_state(array $p): array {
     $show = on('comments_show') && $p['comment_mode'] !== 'hidden';
     $days = num('close_days');
@@ -100,7 +110,9 @@ function comment_state(array $p): array {
     elseif ($p['status'] !== 'published' || $p['published_at'] > now()) $why = 'Comments open when this post is published.';
     return ['show' => $show, 'open' => $show && $why === '', 'why' => $why];
 }
+/** The title under a commenter's name, by number of comments. */
 function rank(int $n): string { return $n >= 20 ? 'Senior member' : ($n >= 5 ? 'Member' : 'New member'); }
+/** The comments on a post, and the reply form. */
 function comments_box(array $p): string {
     $st = comment_state($p); if (!$st['show']) return '';
     $cs = rows("SELECT * FROM comments WHERE post_id=? AND status='approved' ORDER BY id", [$p['id']]);
@@ -128,6 +140,7 @@ function comment_stats(array $p, bool $home): string {
     if ($pair !== '') $h .= "<div class=\"cpair\">$pair</div>";
     return box('Comment stats', $h . ($home ? '<div class="a1 act"><a class="btn" href="' . e(post_url($p)) . '#comments">Read the comments</a>' . $reply . '</div>' : ''));
 }
+/** The form to write a comment. */
 function reply_form(array $p): string {
     $u = user(); $d = $_SESSION['draft'][$p['id']] ?? []; unset($_SESSION['draft'][$p['id']]); $g = $_SESSION['guest'] ?? [];
     $_SESSION['form_at'] = time();
@@ -140,6 +153,7 @@ function reply_form(array $p): string {
         . '<label for="msg">Message</label><textarea id="msg" name="body" required maxlength="' . num('max_length', 100, 60000) . '">' . e($d['body'] ?? '') . '</textarea><div id="pv" class="a1 post" role="region" aria-label="Preview" hidden></div>'
         . (!$u && follow_on() ? '<p><label class="yn"><input type="checkbox" name="follow" value="1"' . (!empty($d['follow']) ? ' checked' : '') . '> Email me when someone replies</label></p>' : '') . ($u ? '' : captcha_field() . spam_notice()) . '<div class="frow"><button class="btn">Post reply</button><button type="button" class="btn alt" id="pvb" aria-expanded="false" aria-controls="pv" data-hl="' . e(asset('hljs/highlight.min.js')) . '" hidden>Preview</button></div></form>';
 }
+/** The table of posts, with sorting and page numbers. $f holds the filters. */
 function list_box(array $f, string $title): string {
     global $path;
     $sorts = ['title' => 'p.title', 'date' => 'p.published_at', 'replies' => 'replies', 'views' => 'p.views'];
@@ -172,6 +186,7 @@ function preview_comment(): never {
     if (mb_strlen(post('body')) > num('max_length', 100, 60000)) fail(422, 'Keep it under ' . num('max_length', 100, 60000) . ' characters.');
     json_out(['html' => render_comment(post('body'))]);
 }
+/** Takes a new comment through every check, stores it and tells whoever should know. */
 function add_comment(): never {
     $p = row('SELECT * FROM posts WHERE id=?', [(int)post('post')]) ?? fail(404, 'That post does not exist.');
     if (!comment_state($p)['open']) fail(403, 'Comments are closed on this post.');
@@ -215,6 +230,7 @@ function add_comment(): never {
     if ($status === 'approved') { flash('Your comment was posted.'); redirect(post_url($p) . "#c$id"); }
     flash('Thanks. Your comment is waiting for approval.'); redirect(post_url($p) . '#comments');
 }
+/** Takes a vote in a poll, once per visitor. */
 function add_vote(): never {
     $p = get_poll((int)post('poll')) ?? fail(404, 'That poll does not exist.'); $id = (int)$p['id'];
     $back = preg_match('~^/((post|category|tag)/)?[a-z0-9-]*$~', post('back')) ? post('back') : '/';
@@ -237,7 +253,9 @@ function add_vote(): never {
 }
 
 /* ---- Feed, sitemap, robots ---- */
+/** Adds the domain to links and images, because feed readers need it. */
 function absolute(string $html): string { return preg_replace('~(href|src)="/(?!/)~', '$1="' . e(preg_replace('~^(https?://[^/]+).*~', '$1', setting('site_url'))) . '/', $html); }
+/** The RSS feed. */
 function feed(): void {
     if (!on('feed_on')) { http_response_code(404); exit; }
     header('Content-Type: application/rss+xml; charset=utf-8');
@@ -249,10 +267,12 @@ function feed(): void {
     }
     echo '</channel></rss>';
 }
+/** The list of addresses for search engines. */
 function sitemap(): void {
     header('Content-Type: application/xml; charset=utf-8');
     echo '<?xml version="1.0" encoding="UTF-8"?>' . "\n" . '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>' . e(full_url('/')) . '</loc></url>';
     foreach (rows('SELECT slug, type, COALESCE(edited_at, published_at) t FROM posts p WHERE ' . live('p', '') . ' ORDER BY published_at DESC LIMIT 50000') as $p) echo '<url><loc>' . e(full_url(($p['type'] === 'page' ? '/' : '/post/') . $p['slug'])) . '</loc><lastmod>' . substr($p['t'], 0, 10) . '</lastmod></url>';
     echo '</urlset>';
 }
+/** Which parts search engines should skip. */
 function robots(): void { header('Content-Type: text/plain'); echo "User-agent: *\n" . (on('noindex') ? "Disallow: /\n" : 'Disallow: ' . url('/admin') . "\nDisallow: " . url('/download/') . "\nSitemap: " . full_url('/sitemap.xml') . "\n"); }

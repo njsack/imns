@@ -1,4 +1,6 @@
 <?php
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 njsack
 declare(strict_types=1);
 /* Revision history and redirects. */
 
@@ -28,9 +30,12 @@ function diff_lines(array $a, array $b): array {
     }
     return [...$pre, ...$mid, ...$post];
 }
+/** A version as lines of text, so two of them can be compared. */
 function rev_lines(array $r): array { return ['Title: ' . $r['title'], 'Summary: ' . $r['excerpt'], '', ...explode("\n", preg_replace('~(</(?:li|tr|thead|tbody)>|<(?:ul|ol|table|thead|tbody|blockquote[^>]*)>|<br>)(?=[^\n])~', "$1\n", $r['body']))]; }
+/** How many words are in some HTML. */
 function words(string $html): int { return preg_match_all('/\S+/u', strip_tags(str_replace('<', ' <', $html))); }
 
+/** The versions of a post or page: compare them, or bring one back. */
 function history_page(int $id, bool $w): void {
     $p = row('SELECT * FROM posts WHERE id=?', [$id]) ?? fail(404, 'That post does not exist.'); $kind = $p['type']; $base = "/admin/{$kind}s/$id";
     if ($w) {
@@ -79,8 +84,10 @@ function moved(string $old, string $new, ?int $post = null, bool $public = true)
     q('UPDATE redirects SET target=? WHERE target=? AND post_id IS NULL', [$new, $old]);
     save_nav(array_map(fn($i) => $i[1] === $old ? [$i[0], $new, $i[2]] : $i, nav_items()));
 }
+/** Saves the menu bar links. Never saves an empty menu. */
 function save_nav(array $items): void { $v = implode("\n", array_map(fn($i) => "$i[0] | $i[1]" . ($i[2] ? ' | new' : ''), $items)); if ($v !== '' && $v !== setting('nav_menu')) save_setting('nav_menu', $v); }
 
+/** The list of redirects and a form to add one. */
 function redirects_page(bool $w): void {
     $err = []; $from = $to = '';
     if ($w) {

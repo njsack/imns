@@ -1,5 +1,9 @@
 <?php
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 njsack
 declare(strict_types=1);
+/* Every request starts here: loads the code, checks the address, starts the session, sets the security headers
+   and hands over to public.php (readers) or admin.php (control panel). Runs the installer while there is no account. */
 foreach (['lib', 'login', 'settings', 'content', 'captcha', 'views', 'public', 'admin', 'migrate', 'history', 'twofactor', 'widgets', 'mail', 'images', 'sessions', 'headers', 'downloads', 'spam'] as $f) require __DIR__ . "/$f.php";
 ini_set('display_errors', '0');
 set_exception_handler(function (Throwable $x) {

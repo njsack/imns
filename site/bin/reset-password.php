@@ -1,4 +1,6 @@
 <?php
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 njsack
 // Run on the server if you are locked out: php bin/reset-password.php yourusername
 if (PHP_SAPI !== 'cli') exit;
 require dirname(__DIR__) . '/app/lib.php';

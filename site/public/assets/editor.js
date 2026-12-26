@@ -1,4 +1,5 @@
 /* The post editor. Works on the HTML in #body; the server cleans it again on save. */
+/* SPDX-License-Identifier: MIT, Copyright (c) 2026 njsack */
 {
 const ta=document.getElementById('body'),form=document.getElementById('pf'),D=JSON.parse(document.getElementById('edata').textContent);
 const esc=s=>String(s).replace(/[&<>"]/g,c=>'&#'+c.charCodeAt()+';'),mk=(h)=>{const d=document.createElement('div');d.innerHTML=h;return d.firstElementChild};
@@ -23,19 +24,27 @@ let mode='edit',saved=null,dirty=false;
 document.execCommand('defaultParagraphSeparator',false,'p');try{document.execCommand('styleWithCSS',false,false)}catch{}
 
 /* ---- Load and read ---- */
+// Gets blocks ready for editing: code gets its colors and cannot be typed in, and there is always a line to type on at the end
 const dress=()=>{area.querySelectorAll('pre').forEach(p=>{p.contentEditable='false';p.dataset.lang||='plaintext';p.dataset.name=D.langs[p.dataset.lang]||'Plain text';if(window.hljs&&!p.dataset.hl){const t=p.textContent;p.dataset.hl=1;if(p.dataset.lang!='plaintext'&&hljs.getLanguage(p.dataset.lang))p.innerHTML=hljs.highlight(t,{language:p.dataset.lang}).value}});
   area.querySelectorAll('hr').forEach(h=>h.contentEditable='false');const l=area.lastElementChild;if(!l||l.matches('pre,hr,figure,table,blockquote'))area.append(mk('<p><br></p>'))};
+// Puts HTML into the editor
 const load=h=>{area.innerHTML=h;dress()};
+// Takes the HTML out again, without what dress() added
 const read=()=>{if(mode=='html')return src.value;const c=area.cloneNode(true);c.querySelectorAll('pre').forEach(p=>{const n=document.createElement('pre');n.dataset.lang=p.dataset.lang;n.textContent=p.textContent;p.replaceWith(n)});c.querySelectorAll('[contenteditable]').forEach(x=>x.removeAttribute('contenteditable'));c.querySelectorAll('.sel').forEach(x=>x.classList.remove('sel'));c.querySelectorAll('[class=""]').forEach(x=>x.removeAttribute('class'));while(c.lastElementChild?.matches('p')&&!c.lastElementChild.textContent.trim()&&!c.lastElementChild.querySelector('img'))c.lastElementChild.remove();return c.innerHTML.replace(/\u200b/g,'')};
 const count=()=>{const n=(area.textContent.match(/\S+/g)||[]).length;wc.textContent=n+(n==1?' word':' words')};
 
 /* ---- Selection ---- */
+// Remembers the selection, because a dialog or button takes it away. back() restores it
 const keep=()=>{const s=getSelection();if(s.rangeCount&&area.contains(s.anchorNode))saved=s.getRangeAt(0).cloneRange()};
 document.addEventListener('selectionchange',()=>{keep();if(mode=='edit')marks()});
 const back=()=>{area.focus();const s=getSelection();if(saved&&area.contains(saved.startContainer)){s.removeAllRanges();s.addRange(saved)}else{const r=document.createRange();r.selectNodeContents(area);r.collapse(false);s.removeAllRanges();s.addRange(r)}};
+// The nearest element around the cursor that matches, or null
 const up=(sel)=>{const n=saved?.startContainer,e=n&&(n.nodeType==1?n:n.parentElement);const f=e?.closest(sel);return f&&f!=area&&area.contains(f)?f:null};
+// Runs one of the browser's own editing commands
 const cmd=(c,v)=>{back();document.execCommand(c,false,v);after()};
+// Call this after every change
 const after=()=>{keep();dirty=true;stash();count();marks()};
+// Shows on the toolbar what is on at the cursor
 const marks=()=>{if(!saved)return;['bold','italic','underline','strikeThrough','insertUnorderedList','insertOrderedList'].forEach(c=>{let o=false;try{o=document.queryCommandState(c)}catch{}btn(c).setAttribute('aria-pressed',o)});btn('icode').setAttribute('aria-pressed',!!up('code'));btn('quote').setAttribute('aria-pressed',!!up('blockquote'));btn('block').value=up('h3')?'h3':up('h4')?'h4':'p'};
 /* Put a block after the current top-level block, replacing it when it is empty. */
 const block=node=>{back();let t=getSelection().anchorNode;while(t&&t.parentNode!=area&&t!=area)t=t.parentNode;
@@ -43,6 +52,7 @@ const block=node=>{back();let t=getSelection().anchorNode;while(t&&t.parentNode!
   dress();let n=node.nextElementSibling;if(!n){n=mk('<p><br></p>');node.after(n)}const r=document.createRange();r.selectNodeContents(n);r.collapse(true);getSelection().removeAllRanges();getSelection().addRange(r);after()};
 
 /* ---- Dialogs ---- */
+// Opens a dialog and waits. Gives the fields, with the button in _, or null when canceled
 const ask=(title,fields,ok='Insert',extra='')=>new Promise(res=>{
   const d=mk(`<dialog aria-label="${title}"><form method="dialog"><div class="cat">${title}</div><div class="a1">${fields}</div><div class="head act2"><button class="btn go" value="ok">${ok}</button><button class="btn" value="cancel" formnovalidate>Cancel</button><span class="sp"></span>${extra}</div></form></dialog>`);
   document.body.append(d);d.onclose=()=>{const v=d.returnValue,o=v&&v!='cancel'?Object.fromEntries(new FormData(d.querySelector('form'))):null;d.remove();back();res(o&&{...o,_:v})};
@@ -52,6 +62,7 @@ const ask=(title,fields,ok='Insert',extra='')=>new Promise(res=>{
   const f=d.querySelector('input[type=file]');if(f)f.onchange=async()=>{const r=await upload(f.files[0]);if(r)d.querySelector('[name=url]').value=r.url};
 });
 let lastLang='bash';try{lastLang=localStorage.getItem('imns-lang')||'bash'}catch{}
+// Dialogs to insert something, or to edit it when it is there already
 const codeBox=async pre=>{const sel=pre?'':String(getSelection());const l=pre?pre.dataset.lang:lastLang;
   const r=await ask(pre?'Edit code block':'Insert code block',`<label>Language<select name="lang">${Object.entries(D.langs).map(([k,n])=>`<option value="${k}"${k==l?' selected':''}>${n}</option>`).join('')}</select></label><label>Code<textarea name="code" spellcheck="false">${esc(pre?pre.textContent:sel)}</textarea></label>`,pre?'Save':'Insert',pre?'<button class="btn red" value="remove">Remove</button>':'');
   if(!r)return;if(r._=='remove'){pre.remove();dress();after();return}
@@ -66,18 +77,23 @@ const imgBox=async im=>{const f=im?.closest('figure'),cap=f?.querySelector('figc
   if(!r)return;const old=f||im;if(r._=='remove'){old.remove();dress();after();return}
   const m=D.media.find(m=>m[0]==r.url),n=mk(`<figure><img src="${esc(r.url)}" alt="${esc(r.alt)}"${m?` width="${m[2]}" height="${m[3]}"`:''}>${r.cap?`<figcaption>${esc(r.cap)}</figcaption>`:''}</figure>`);
   if(old){old.replaceWith(n);dress();after()}else block(n)};
+// Sends an image to the server. Gives its address and size, or null
 async function upload(file){if(!file)return null;st.textContent='Uploading image...';const f=new FormData();f.append('image',file,file.name||'pasted.png');
   try{const r=await fetch(base+'/admin/upload',{method:'POST',body:f,headers:{'X-CSRF':csrf,Accept:'application/json'}}),j=await r.json().catch(()=>({error:'The server refused the upload. It may be over the size limit.'}));if(j.error){st.textContent=j.error;return null}st.textContent='Image uploaded.';D.media.unshift([j.url,file.name||'pasted image',j.width,j.height]);return j}catch{st.textContent='The upload failed. Check your connection.';return null}}
+// Uploads images that were dropped or pasted, and puts them in the text
 const drop=async files=>{for(const f of files)if(f.type.startsWith('image/')){const r=await upload(f);if(r)block(mk(`<figure><img src="${esc(r.url)}" alt="" width="${r.width}" height="${r.height}"></figure>`))}};
 
 /* ---- Commands ---- */
+// Puts a poll or one of your own BB codes in the text
 const insertTag=async v=>{if(v[0]=='p'){block(mk(`<p>[poll=${+v.slice(1)}]</p>`));return}
   const t=D.tags[+v.slice(1)],s=getSelection(),r=s.rangeCount?s.getRangeAt(0):null,d=document.createElement('div');if(r&&area.contains(r.startContainer))d.append(r.cloneContents());let o='';
   if(t.opt){const a=await ask(esc(t.label),'<label>Option (the part after =)<input name="o"></label>');if(!a)return;o='='+a.o.replace(/[\[\]<]/g,'')}
   cmd('insertHTML',`[${t.tag}${o}]${d.innerHTML||'text'}[/${t.tag}]`)};
+// Switches between editing, HTML and preview
 const view=async m=>{if(m==mode)m='edit';if(m=='preview'){st.textContent='Loading preview...';try{const f=new FormData();f.append('body',read());const r=await fetch(base+'/admin/preview',{method:'POST',body:f,headers:{'X-CSRF':csrf,Accept:'application/json'}}),j=await r.json();if(j.error){st.textContent=j.error;return}pv.innerHTML=j.html;imns.colors(pv);st.textContent=''}catch{st.textContent='The preview could not load.';return}}
   const h=read();if(m=='html'){src.value=h.replace(/(<\/(?:p|h3|h4|pre|ul|ol|blockquote|figure|table)>|<hr[^>]*>)(?=<)/g,'$1\n')}else if(mode=='html'){load(h);count()}
   mode=m=='preview'&&mode=='html'?'preview':m;area.hidden=mode!='edit';src.hidden=mode!='html';pv.hidden=mode!='preview';['html','preview'].forEach(c=>btn(c).setAttribute('aria-pressed',mode==c));ed.querySelectorAll('.tb [data-c]').forEach(b=>{if(!['html','preview'].includes(b.dataset.c))b.disabled=mode!='edit'})};
+// What each toolbar button does
 const run=async c=>{switch(c){
   case 'icode':{const e=up('code');if(e){e.replaceWith(...e.childNodes);after()}else{back();const t=String(getSelection())||'code';cmd('insertHTML',`<code>${esc(t)}</code>\u200b`)}break}
   case 'link':back();linkBox();break;case 'image':imgBox();break;case 'code':back();codeBox();break;
@@ -95,6 +111,7 @@ area.addEventListener('click',e=>{const p=e.target.closest('pre'),i=e.target.clo
 area.addEventListener('keydown',e=>{const s=area.querySelector('.sel');if(s&&(e.key=='Delete'||e.key=='Backspace')){e.preventDefault();s.remove();after();return}
   if((e.ctrlKey||e.metaKey)&&!e.altKey){const k={k:'link',e:'icode'}[e.key.toLowerCase()];if(k){e.preventDefault();run(k)}}
   if(e.key=='Enter'&&!e.shiftKey){const q=up('blockquote');if(q&&!up('p')?.textContent.trim()){e.preventDefault();const old=up('p'),n=mk('<p><br></p>');q.after(n);old?.remove();const r=document.createRange();r.setStart(n,0);getSelection().removeAllRanges();getSelection().addRange(r);after()}}});
+// Cleans up pasted HTML, for example from Word. The server cleans it again
 const tidy=h=>{const d=new DOMParser().parseFromString(h,'text/html'),ok='P BR H3 H4 STRONG EM U S CODE KBD SUB SUP PRE UL OL LI BLOCKQUOTE A IMG FIGURE FIGCAPTION TABLE THEAD TBODY TR TH TD HR'.split(' '),map={B:'strong',I:'em',H1:'h3',H2:'h3',H5:'h4',H6:'h4',DEL:'s',STRIKE:'s'};
   d.querySelectorAll('script,style,meta,link,title,iframe,svg,button,input').forEach(x=>x.remove());
   d.querySelectorAll('pre').forEach(p=>{const l=(p.className+' '+(p.querySelector('code')?.className||'')).match(/lang(?:uage)?-([\w+#-]+)/);const n=d.createElement('pre');n.setAttribute('data-lang',l&&D.langs[l[1]]?l[1]:'plaintext');n.textContent=p.textContent.replace(/\n$/,'');p.replaceWith(n)});
@@ -107,6 +124,7 @@ area.addEventListener('dragover',e=>{if([...e.dataTransfer.types].includes('File
 /* ---- Unsaved work is kept in this browser until the server has it ---- */
 const key='imns-'+form.dataset.key,ls=(f)=>{try{return f(localStorage)}catch{return null}};let timer;
 const title=document.getElementById('f_title');
+// Backs up the text in this browser, shortly after the last change
 const stash=()=>{clearTimeout(timer);timer=setTimeout(()=>{ls(s=>s.setItem(key,JSON.stringify({t:Date.now(),title:title.value,body:read()})));st.textContent='Unsaved changes are backed up in this browser.'},800)};
 if('clear' in form.dataset)ls(s=>{s.removeItem(key);s.removeItem('imns-post-new');s.removeItem('imns-page-new')});
 load(ta.value);count();

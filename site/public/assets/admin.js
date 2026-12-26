@@ -1,4 +1,5 @@
 /* Control panel helpers */
+/* SPDX-License-Identifier: MIT, Copyright (c) 2026 njsack */
 {
 const all=(s,f)=>document.querySelectorAll(s).forEach(f);
 all('[data-sure]',b=>b.addEventListener('click',e=>{if(!confirm(b.dataset.sure))e.preventDefault();else b.form.noValidate=true}));

@@ -52,6 +52,8 @@ GitHub runs `.github/workflows/checks.yml` on every push: syntax, then `setup.sh
 - Interface text is plain and short, in sentence case, and says what to do next.
 - The control panel menu is the `$menu` list in `cp()`: groups are the tabs, and each group lists its pages at the side. Keep groups to about seven pages so they fit on one screen.
 - Menu bar styles are `MENU_STYLES` in `settings.php` plus the `.m-...` rules in `style.css`. The links sit in `.ml`, which slides and fades on phones.
+- Every file starts with a line that says what it is for. PHP, scripts and styles also carry the two license details, as in `lib.php` and `site.js`.
+- Every larger function has a short comment above it: what it does, and why where that is not obvious. Keep comments true when the code changes.
 - New screens reuse `box()`, `form()`, `field()` and the classes `.cat`, `.head`, `.a1`, `.a2`, `.btn`.
 - Everything has to work in light, dark and every color scheme. Use the CSS variables.
 

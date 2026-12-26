@@ -1,4 +1,6 @@
 <?php
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 njsack
 declare(strict_types=1);
 /* The spam filter: every comment from a reader gets points, and the reasons are kept with it. It learns only from what the owner decides. */
 
@@ -10,6 +12,7 @@ const SPAM_SHARED = ['github.com', 'gitlab.com', 'youtube.com', 'youtu.be', 'wik
 /* ---- What a comment says ---- */
 /** Without code: people post all sorts of code here, and its links do not work. Quotes stay in, or spam could hide in one. */
 function spam_text(string $s): string { return swap('~\[code(?:=[\w+#-]+)?\].*?\[/code\]~is', fn() => ' ', $s); }
+/** The sites a text links to. */
 function spam_links(string $s): array { preg_match_all('~(?:https?://|\bwww\.)([^\s\[\]/"\'<>?#:]+)~i', $s, $m); return array_map(fn($h) => preg_replace('/^www\./', '', mb_strtolower($h)), $m[1] ?? []); }
 /** The words the filter learns from. Email addresses are left out, so they are never stored a second time. */
 function spam_words(array $c): array {
@@ -21,6 +24,7 @@ function spam_words(array $c): array {
 }
 
 /* ---- Learning ---- */
+/** How many comments the filter has learned from: [spam, good]. */
 function spam_examples(): array { $r = row("SELECT COALESCE(SUM(learned='spam'),0) spam, COALESCE(SUM(learned='ham'),0) ham FROM spam_seen"); return [(int)$r['spam'], (int)$r['ham']]; }
 /** Files a comment under 'spam' or 'ham', or takes it back with ''. The words of an earlier decision are always taken out first. */
 function spam_teach(array $c, string $to): void {
@@ -61,6 +65,7 @@ function spam_chance(array $words): ?float {
 }
 
 /* ---- Outside services, both off until the owner turns them on ---- */
+/** Asks an outside service. Returns [status, answer, headers], and waits 4 seconds at most. */
 function spam_http(string $url, ?array $data = null): array {
     $http_response_header = [];
     $o = ['timeout' => 4, 'ignore_errors' => true, 'follow_location' => 0, 'header' => "User-Agent: IMNS/" . IMNS_VERSION . "\r\n"];
@@ -69,9 +74,11 @@ function spam_http(string $url, ?array $data = null): array {
     foreach ($http_response_header as $l) if (preg_match('~^HTTP/\S+ (\d{3})~', $l, $m)) $code = (int)$m[1];
     return [$code, trim((string)$b), implode("\n", $http_response_header)];
 }
+/** Is Akismet on, with a key? */
 function akismet_on(): bool { return on('akismet') && setting('akismet_key') !== ''; }
 /** config.php can point both services at a stand-in for testing. */
 function akismet(string $call, array $d, string $key = ''): array { return spam_http((config('spam_api') ?? 'https://rest.akismet.com') . "/1.1/$call", ['api_key' => $key ?: unseal(setting('akismet_key')), 'blog' => setting('site_url')] + $d); }
+/** What Akismet gets to see of a comment. */
 function akismet_comment(array $c, string $ip, string $agent, array $post): array {
     return ['user_ip' => $ip, 'user_agent' => $agent, 'permalink' => full_url((($post['type'] ?? 'post') === 'page' ? '/' : '/post/') . $post['slug']), 'comment_type' => 'comment', 'comment_author' => $c['author'], 'comment_author_email' => $c['email'], 'comment_content' => $c['body']];
 }
@@ -112,6 +119,7 @@ function spam_check(array $c, array $post, bool $known, bool $test = false): arr
     usort($r, fn($a, $b) => abs($b[0]) <=> abs($a[0]));
     return ['score' => $sum(), 'why' => cut(implode(', ', array_column($r, 1)), 500), 'wait' => $wait, 'akismet' => $ak, 'spam' => $sum() >= $limit, 'hold' => $wait || $sum() >= $limit / 2];
 }
+/** The score and its reasons, for the control panel. */
 function spam_note(array $c): string { return $c['score'] === null ? '' : 'Spam score ' . (int)$c['score'] . ($c['why'] !== '' ? ': ' . $c['why'] : ''); }
 /** Tells readers who else sees what they send. */
 function spam_notice(): string {
@@ -122,10 +130,12 @@ function spam_notice(): string {
 }
 
 /* ---- Control panel ---- */
+/** The buttons on the spam page: start over, or try the filter on a text. */
 function spam_action(string $do): void {
     if ($do === 'forget') { q('DELETE FROM spam_words'); q('DELETE FROM spam_seen'); flash('The filter starts over. It learns again from what you approve and mark as spam.'); redirect(url('/admin/settings/spam')); }
     $_SESSION['spamtry'] = ['author' => cut(post('author'), 40), 'email' => cut(post('email'), 190), 'body' => cut(post('body'), 5000)]; redirect(url('/admin/settings/spam') . '#try');
 }
+/** The rest of the spam page: what the filter learned, and a form to try it. */
 function spam_panel(): string {
     [$s, $h] = spam_examples(); $tile = fn($v, $l) => '<div class="a1"><b>' . $v . '</b>' . $l . '</div>'; $left = SPAM_EXAMPLES - min($s, $h);
     $month = row("SELECT COALESCE(SUM(status='spam'),0) spam, COUNT(*) n FROM comments WHERE user_id IS NULL AND created_at>?", [now(-30 * 86400)]);

@@ -1,14 +1,19 @@
 <?php
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 njsack
 declare(strict_types=1);
 /* Built-in header artwork. Each one is an SVG that fits a 128 px tall header, moved by headers.css.
    To add one: write a function here, list it in header_arts(), and add its movement to headers.css.
    Without movement (readers can ask their device for that) every drawing still has to look finished. */
 
+/** Every drawing: its key => name and function. */
 function header_arts(): array {
     return ['art' => ['Terminal and server', 'art_servers'], 'boot' => ['Boot messages', 'art_boot'], 'code' => ['Script being typed', 'art_code'], 'monitor' => ['System monitor', 'art_monitor'],
         'git' => ['Git branches', 'art_git'], 'network' => ['Server network', 'art_network'], 'rain' => ['Falling commands', 'art_rain'], 'penguin' => ['Penguin at work', 'art_penguin']];
 }
+/** The choices in the control panel. */
 function header_names(): array { return array_map(fn($a) => $a[0], header_arts()) + ['image' => 'My banner image', 'plain' => 'Plain gradient']; }
+/** The drawing for a style, or nothing. */
 function header_art(string $style): string { $f = header_arts()[$style][1] ?? null; return $f ? $f() : ''; }
 
 /** A small window with a title bar. $id keeps its clip path apart from others on the page. */

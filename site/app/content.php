@@ -1,17 +1,22 @@
 <?php
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 njsack
 declare(strict_types=1);
 /* Post HTML clean-up, BB codes, avatars. */
 
 const LANGS = ['plaintext' => 'Plain text', 'bash' => 'Bash', 'shell' => 'Shell session', 'php' => 'PHP', 'sql' => 'SQL', 'javascript' => 'JavaScript', 'typescript' => 'TypeScript', 'python' => 'Python', 'xml' => 'HTML / XML', 'css' => 'CSS', 'json' => 'JSON', 'yaml' => 'YAML', 'ini' => 'INI / systemd / TOML', 'nginx' => 'Nginx', 'apache' => 'Apache', 'dockerfile' => 'Dockerfile', 'diff' => 'Diff', 'c' => 'C', 'cpp' => 'C++', 'csharp' => 'C#', 'go' => 'Go', 'rust' => 'Rust', 'java' => 'Java', 'perl' => 'Perl', 'ruby' => 'Ruby', 'lua' => 'Lua', 'makefile' => 'Makefile', 'powershell' => 'PowerShell', 'vim' => 'Vim script', 'awk' => 'AWK'];
+/** The name highlight.js uses for a language, from common short forms such as "sh" or "yml". */
 function lang(string $l): string {
     $l = strtolower($l);
     $l = ['sh' => 'bash', 'js' => 'javascript', 'ts' => 'typescript', 'py' => 'python', 'html' => 'xml', 'yml' => 'yaml', 'conf' => 'ini', 'systemd' => 'ini', 'toml' => 'ini', 'docker' => 'dockerfile', 'console' => 'shell', 'text' => 'plaintext', 'c++' => 'cpp', 'c#' => 'csharp', 'make' => 'makefile'][$l] ?? $l;
     return isset(LANGS[$l]) ? $l : 'plaintext';
 }
+/** A code block with its language on top. The code has to be escaped already. */
 function code_box(string $escaped, string $lang): string {
     $lang = lang($lang);
     return '<div class="codew"><small class="codeh">' . ($lang === 'plaintext' ? 'Code' : e(LANGS[$lang])) . '</small><pre tabindex="0"><code class="language-' . $lang . '">' . $escaped . '</code></pre></div>';
 }
+/** The start of a quote box. $who has to be escaped already. Close it with two </div>. */
 function quote_open(string $who): string { return '<div class="bbq"><small>Quote:</small><div>' . ($who !== '' ? '<small>Originally posted by <b>' . $who . '</b></small>' : ''); }
 
 /** Clean editor HTML before it is stored. Only listed tags and attributes survive. */
@@ -76,6 +81,7 @@ function clean_html(string $html): string {
     $flush();
     return trim(preg_replace('~<p>(\s|&nbsp;|\x{a0}|<br>)*</p>\s*~u', '', $res));
 }
+/** May this address be used in a post? Keeps out javascript: and the like. */
 function safe_url(string $u, bool $img = false): bool {
     if ($u === '' || preg_match('~[\x00-\x20]~', $u)) return false;
     return (bool)preg_match($img ? '~^(https?://|/(?!/))~i' : '~^(https?://|mailto:|/(?!/)|#)~i', $u);
@@ -96,9 +102,11 @@ function render_post(string $html): string {
     $s = apply_tags($s, false);
     return preg_replace_callback('~\x02(\d+)\x03~', fn($m) => $keep[(int)$m[1]], $s);
 }
+/** Your own BB codes, read once per request. */
 function custom_tags(): array { static $t = null; return $t ??= rows('SELECT * FROM custom_tags ORDER BY tag'); }
 /** preg_replace_callback that hands the text back unchanged when a pattern gives up on it, so odd input can never break a page. */
 function swap(string $re, callable $f, string $s, ?int &$n = 0): string { $r = preg_replace_callback($re, $f, $s, -1, $n); if ($r === null) { $n = 0; return $s; } return $r; }
+/** Replaces your own BB codes with their HTML, up to five deep. */
 function apply_tags(string $s, bool $comment): string {
     foreach (custom_tags() as $t) {
         if ($comment && !$t['in_comments']) continue;
@@ -138,6 +146,7 @@ function render_comment(string $text): string {
     $s = swap('~\x02(\d+)\x03~', fn($m) => $keep[(int)$m[1]] ?? '', $s);
     return '<div class="ctext">' . $s . '</div>';
 }
+/** A short plain text of a post: its summary, or else the first words. */
 function excerpt_of(array $p, int $n = 180): string {
     if ($p['excerpt'] !== '') return $p['excerpt'];
     $t = preg_replace(['~<pre\b.*?</pre>~is', '~\[/?[a-z]+(?:=[^\]]*)?\]~i', '~</(p|li|h\d|figcaption)>~i'], ['', '', ' '], $p['body']);
@@ -146,16 +155,21 @@ function excerpt_of(array $p, int $n = 180): string {
 }
 
 /* ---- Avatars ---- */
+/** The drawn face for people without an avatar. */
 function face(string $bg = '#8fa5cb', string $fg = '#d9531e'): string {
     return '<svg viewBox="0 0 64 64" aria-hidden="true"><path fill="' . $bg . '" d="M0 0h64v64H0z"/><path fill="' . $fg . '" d="M8 64c0-18 10-24 24-24s24 6 24 24z"/><circle cx="32" cy="26" r="14" fill="#f0c9a4"/><path fill="#3a2a22" d="M17 25c0-18 30-18 30 0-6-6-22-8-30 0z"/><g fill="none" stroke="#1b2238" stroke-width="2"><circle cx="26" cy="28" r="5"/><circle cx="38" cy="28" r="5"/></g></svg>';
 }
+/** The address of someone's Gravatar. It holds a hash, not the email itself. */
 function gravatar(string $email, int $px = 128): string { return 'https://www.gravatar.com/avatar/' . hash('sha256', strtolower(trim($email))) . "?s=$px&d=identicon&r=g"; }
+/** An avatar image. */
 function img_avatar(string $src): string { return '<img src="' . e($src) . '" width="64" height="64" alt="" loading="lazy" referrerpolicy="no-referrer">'; }
+/** The avatar of someone with an account. */
 function avatar_user(array $u): string {
     if ($u['avatar_type'] === 'upload' && $u['avatar_file'] !== '') return img_avatar(url('/uploads/' . $u['avatar_file']));
     if ($u['avatar_type'] === 'gravatar') return img_avatar(gravatar($u['gravatar_email'] ?: $u['email']));
     return face();
 }
+/** The avatar next to a comment. */
 function avatar_comment(array $c): string {
     if ($c['user_id']) { static $us = []; $u = $us[$c['user_id']] ??= row('SELECT * FROM users WHERE id=?', [$c['user_id']]); if ($u) return avatar_user($u); }
     if (on('comment_gravatar') && $c['email'] !== '') return img_avatar(gravatar($c['email']));

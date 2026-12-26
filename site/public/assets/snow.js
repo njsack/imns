@@ -1,4 +1,5 @@
 /* Snow across the site. Loaded only when it is on. It never catches clicks, and stops for readers who ask for less movement. */
+/* SPDX-License-Identifier: MIT, Copyright (c) 2026 njsack */
 {
 const still=matchMedia('(prefers-reduced-motion: reduce)'),dark=matchMedia('(prefers-color-scheme: dark)');
 const c=document.createElement('canvas'),x=c.getContext('2d');c.id='snow';c.setAttribute('aria-hidden','true');

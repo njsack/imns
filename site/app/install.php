@@ -1,4 +1,6 @@
 <?php
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 njsack
 declare(strict_types=1);
 /* First-run installer. boot.php only loads this while there is no admin account. */
 start_session(true);
