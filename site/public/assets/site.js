@@ -10,6 +10,11 @@ all('.box>.cat',c=>{
   b.onclick=()=>{const o=b.textContent=='+';set(o);if(id&&!id.startsWith('post')){shut=shut.filter(x=>x!=id);if(!o)shut.push(id);try{localStorage.setItem('imns-shut',JSON.stringify(shut))}catch{}}};
   c.append(b);set(!shut.includes(id)||location.hash=='#'+id);
 });
+// Menu bar on phones: fade the side that has more links, and start with the current page in view
+all('.menu>.ml',m=>{
+  const fade=()=>{const x=m.scrollLeft,end=m.scrollWidth-m.clientWidth;m.classList.toggle('l',x>4);m.classList.toggle('r',end-x>4)};
+  m.onscroll=fade;new ResizeObserver(fade).observe(m);const c=m.querySelector('[aria-current]');if(c)m.scrollLeft=c.offsetLeft-m.offsetLeft-(m.clientWidth-c.offsetWidth)/2;fade();
+});
 const colors=root=>root.querySelectorAll('pre code[class^=language-]').forEach(c=>{
   if(window.hljs&&c.className!='language-plaintext'&&!c.dataset.highlighted)hljs.highlightElement(c);
   const w=c.closest('.codew');if(!w||w.querySelector('.copy'))return;

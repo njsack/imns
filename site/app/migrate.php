@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 /* Database changes since 1.0. boot.php runs the missing ones by itself after an update; each step can safely run twice. */
-const DB_VERSION = 9;
+const DB_VERSION = 10;
 function has_column(string $t, string $c): bool { return (bool)val('SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name=? AND column_name=?', [$t, $c]); }
 function migrate(): void {
     if (!val("SELECT GET_LOCK('imns_migrate', 30)")) throw new RuntimeException('Another upgrade is running.');
@@ -77,6 +77,15 @@ function migrate(): void {
             url VARCHAR(500) NOT NULL DEFAULT '', repo VARCHAR(200) NOT NULL DEFAULT '', label VARCHAR(40) NOT NULL DEFAULT '', category VARCHAR(60) NOT NULL DEFAULT '', platform VARCHAR(120) NOT NULL DEFAULT '', license VARCHAR(60) NOT NULL DEFAULT '',
             file_id INT UNSIGNED NULL, media_id INT UNSIGNED NULL, gh TEXT NULL, gh_after DATETIME NOT NULL DEFAULT '2000-01-01 00:00:00', created_at DATETIME NOT NULL, KEY page (post_id, position),
             FOREIGN KEY (post_id) REFERENCES posts(id) ON DELETE CASCADE, FOREIGN KEY (file_id) REFERENCES files(id) ON DELETE SET NULL, FOREIGN KEY (media_id) REFERENCES media(id) ON DELETE SET NULL) $end");
+    }
+    if ($from < 10) { // 2.2: the spam filter
+        $end = 'ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci';
+        if (!has_column('comments', 'score')) db()->exec("ALTER TABLE comments ADD score TINYINT UNSIGNED NULL, ADD why VARCHAR(500) NOT NULL DEFAULT '', ADD akismet VARCHAR(4) NOT NULL DEFAULT '', ADD agent VARCHAR(255) NOT NULL DEFAULT ''");
+        db()->exec("CREATE TABLE IF NOT EXISTS spam_words (word VARCHAR(80) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL PRIMARY KEY, spam INT UNSIGNED NOT NULL DEFAULT 0, ham INT UNSIGNED NOT NULL DEFAULT 0) $end");
+        // No link to the comments table: deleting spam must not undo what was learned from it.
+        db()->exec("CREATE TABLE IF NOT EXISTS spam_seen (comment_id INT UNSIGNED NOT NULL PRIMARY KEY, learned ENUM('spam','ham') NOT NULL, ip VARCHAR(45) NOT NULL DEFAULT '', email VARCHAR(190) NOT NULL DEFAULT '', at DATETIME NOT NULL, KEY ip (ip), KEY email (email)) $end");
+        // Start with decisions made before. Comments that were posted right away were never looked at, so those do not count.
+        foreach (rows("SELECT * FROM comments WHERE user_id IS NULL AND (status='spam' OR (status='approved' AND ?<>'none')) ORDER BY id DESC LIMIT 300", [setting('moderation')]) as $c) spam_teach($c, $c['status'] === 'spam' ? 'spam' : 'ham');
     }
     save_setting('db_version', (string)DB_VERSION);
     q("SELECT RELEASE_LOCK('imns_migrate')")->fetchAll();

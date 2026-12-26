@@ -6,7 +6,7 @@ A personal blog about code and Linux administration that looks like an early-200
 
 - `site/` is the application. `site/public/` is the only web root; `site/public/index.php` receives every request.
 - `site/app/boot.php` sets headers and routes to `public.php` (readers) or `admin.php` (control panel).
-- `site/app/`: `lib.php` helpers, `views.php` page frame and built-in boxes, `content.php` HTML clean-up and BB codes, `widgets.php` sidebar, `history.php` versions and redirects, `login.php` staying logged in and external login, `mail.php` sending (internal or SMTP), provider settings, the email queue and every message, `downloads.php` page templates, files with statistics and the entries on Downloads pages, `headers.php` header artwork (moved by `headers.css`), `images.php` removes hidden details from uploads, `sessions.php` visitor sessions in the database, `twofactor.php`, `captcha.php`, `settings.php` option definitions, `migrate.php` database changes, `install.php` and `seed.php` first run.
+- `site/app/`: `lib.php` helpers, `views.php` page frame and built-in boxes, `content.php` HTML clean-up and BB codes, `widgets.php` sidebar, `history.php` versions and redirects, `login.php` staying logged in and external login, `mail.php` sending (internal or SMTP), provider settings, the email queue and every message, `spam.php` spam score, what it learned, StopForumSpam and Akismet, `downloads.php` page templates, files with statistics and the entries on Downloads pages, `headers.php` header artwork (moved by `headers.css`), `images.php` removes hidden details from uploads, `sessions.php` visitor sessions in the database, `twofactor.php`, `captcha.php`, `settings.php` option definitions, `migrate.php` database changes, `install.php` and `seed.php` first run.
 - `site/public/assets/`: `style.css` (colors are variables at the top), `admin.css`, `widgets.css`, `headers.css`, `snow.js`, `site.js`, `admin.js`, `editor.js`. `hljs/` and `qrcode.js` are third party: do not edit.
 - `setup.sh` is the guided install and update in Docker. It writes `.env`, which picks the compose files: `compose.yaml` (PHP and database), plus `compose.web.yaml` (Caddy with HTTPS) or `compose.local.yaml` (localhost only). `php/`, `backup.sh`, `systemd/` and `deploy/` (Caddyfiles, `config.docker.php`) belong to it. See `docs/docker.md`.
 - `install.php` only answers to someone with the `setup_code` from `config.php`.
@@ -19,7 +19,7 @@ cp site/config.sample.php site/config.php   # db_host 127.0.0.1, db_port 3307, d
 cd site && PHP_CLI_SERVER_WORKERS=4 php -S localhost:8080 -t public public/index.php
 ```
 
-Open http://localhost:8080 and create an account. `'debug' => true` shows errors in the browser. `'github_api' => 'http://127.0.0.1:...'` points the GitHub widget at a stand-in. Needs pdo_mysql, mbstring, dom, fileinfo, openssl, gd and intl.
+Open http://localhost:8080 and create an account. `'debug' => true` shows errors in the browser. `'github_api' => 'http://127.0.0.1:...'` points the GitHub widget at a stand-in, and `'spam_api'` does the same for StopForumSpam and Akismet. Needs pdo_mysql, mbstring, dom, fileinfo, openssl, gd and intl.
 
 GitHub runs `.github/workflows/checks.yml` on every push: syntax, then `setup.sh` in Docker and `.github/check-install.sh`, which installs a blog and opens its pages. It does not test features yet. Until something does, run `php -l` on changed files and try the change in a browser, logged in and logged out, at desktop width and at 375 px.
 
@@ -30,6 +30,7 @@ GitHub runs `.github/workflows/checks.yml` on every push: syntax, then `setup.sh
 - Trust `proxy_user()` only under `/admin`, where the proxy checks the login. `boot.php` refuses addresses the proxy could read differently; keep that check.
 - Every form includes `csrf_field()`; `boot.php` checks it on every POST.
 - No inline scripts or `on...` attributes: the Content Security Policy blocks them. Only a Custom HTML widget in "full access" mode relaxes it, and never for a logged-in user.
+- The spam filter learns only in `spam_decide()`, from the owner's clicks, never from its own score. Outside services stay off by default, get only comments that are not already clear spam, and are named to readers by `spam_notice()`. When one does not answer, the comment waits.
 - Readers' content is plain text plus BB codes and is escaped first. Post HTML goes through `clean_html()`.
 - `live()` decides what readers may see. It leaves out pages unless told otherwise.
 - The online list shows only made-up nicknames and crawler names from the `CRAWLERS` list in `views.php`, never anything a visitor sent.
@@ -50,6 +51,7 @@ GitHub runs `.github/workflows/checks.yml` on every push: syntax, then `setup.sh
 
 - Interface text is plain and short, in sentence case, and says what to do next.
 - The control panel menu is the `$menu` list in `cp()`: groups are the tabs, and each group lists its pages at the side. Keep groups to about seven pages so they fit on one screen.
+- Menu bar styles are `MENU_STYLES` in `settings.php` plus the `.m-...` rules in `style.css`. The links sit in `.ml`, which slides and fades on phones.
 - New screens reuse `box()`, `form()`, `field()` and the classes `.cat`, `.head`, `.a1`, `.a2`, `.btn`.
 - Everything has to work in light, dark and every color scheme. Use the CSS variables.
 

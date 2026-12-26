@@ -138,7 +138,7 @@ function reply_form(array $p): string {
         . ($u ? '<p class="s">Replying as <b>' . e($u['display_name']) . '</b></p>' : '<div class="two"><p><label for="nick">Name</label><input id="nick" name="author" maxlength="40" autocomplete="name" required value="' . e($d['author'] ?? $g['author'] ?? '') . '"></p><p><label for="mail">Email (never shown' . (on('require_email') ? '' : ', optional') . ')</label><input id="mail" name="email" type="email" maxlength="190" autocomplete="email"' . (on('require_email') ? ' required' : '') . ' value="' . e($d['email'] ?? $g['email'] ?? '') . '"></p></div><p class="hp" aria-hidden="true"><label>Leave this empty <input name="website" tabindex="-1" autocomplete="off"></label></p>')
         . '<div id="bar" role="group" aria-label="Formatting"><button type="button" data-t="b" aria-label="Bold"><b>B</b></button><button type="button" data-t="i" aria-label="Italic"><i>I</i></button><button type="button" data-t="u" aria-label="Underline"><u>U</u></button><button type="button" data-t="quote">Quote</button><button type="button" data-t="url">Link</button><button type="button" data-t="code">Code</button><select id="clang" aria-label="Code language">' . $opts . '</select>' . $tags . '</div>'
         . '<label for="msg">Message</label><textarea id="msg" name="body" required maxlength="' . num('max_length', 100, 60000) . '">' . e($d['body'] ?? '') . '</textarea><div id="pv" class="a1 post" role="region" aria-label="Preview" hidden></div>'
-        . (!$u && follow_on() ? '<p><label class="yn"><input type="checkbox" name="follow" value="1"' . (!empty($d['follow']) ? ' checked' : '') . '> Email me when someone replies</label></p>' : '') . ($u ? '' : captcha_field()) . '<div class="frow"><button class="btn">Post reply</button><button type="button" class="btn alt" id="pvb" aria-expanded="false" aria-controls="pv" data-hl="' . e(asset('hljs/highlight.min.js')) . '" hidden>Preview</button></div></form>';
+        . (!$u && follow_on() ? '<p><label class="yn"><input type="checkbox" name="follow" value="1"' . (!empty($d['follow']) ? ' checked' : '') . '> Email me when someone replies</label></p>' : '') . ($u ? '' : captcha_field() . spam_notice()) . '<div class="frow"><button class="btn">Post reply</button><button type="button" class="btn alt" id="pvb" aria-expanded="false" aria-controls="pv" data-hl="' . e(asset('hljs/highlight.min.js')) . '" hidden>Preview</button></div></form>';
 }
 function list_box(array $f, string $title): string {
     global $path;
@@ -193,14 +193,22 @@ function add_comment(): never {
         $seen = $_COOKIE['imns_reader'] ?? ''; if (!is_string($seen) || !preg_match('/^[0-9a-f]{40}$/', $seen)) $seen = bin2hex(random_bytes(20));
         $browser = hash('sha256', $seen);
         $known = $email !== '' && val("SELECT 1 FROM comments WHERE email=? AND browser=? AND status='approved' LIMIT 1", [$email, $browser]);
-        if (setting('moderation') === 'all' || (setting('moderation') === 'first' && !$known) || preg_match_all('~https?://~i', $body) > num('max_links', 0)) $status = 'pending';
-        foreach (array_filter(array_map('trim', explode("\n", setting('blocked_words')))) as $w) if (mb_stripos("$author\n$email\n$body", $w) !== false || $w === ip()) { $status = 'spam'; break; }
     }
     if (!mb_check_encoding($body, 'UTF-8')) $bad('That message has characters that cannot be read. Type it again.');
     if ($body === '') $bad('Write a message first.');
     if (mb_strlen($body) > num('max_length', 100, 60000)) $bad('Keep it under ' . num('max_length', 100, 60000) . ' characters.');
     if (val('SELECT 1 FROM comments WHERE post_id=? AND author=? AND body=?', [$p['id'], $author, $body])) $bad('You already posted that.');
-    $id = insert('comments', ['post_id' => $p['id'], 'user_id' => $u['id'] ?? null, 'author' => $author, 'email' => $email, 'body' => $body, 'status' => $status, 'ip' => ip(), 'created_at' => now(), 'browser' => $browser ?? '']);
+    if (!$u) { // last, so that nothing is sent to a service for a comment that is refused anyway
+        if (setting('moderation') === 'all' || (setting('moderation') === 'first' && !$known) || count(spam_links(spam_text($body))) > num('max_links', 0)) $status = 'pending';
+        foreach (array_filter(array_map('trim', explode("\n", setting('blocked_words')))) as $w) if (mb_stripos("$author\n$email\n$body", $w) !== false || $w === ip()) { $status = 'spam'; $sp = ['score' => 100, 'why' => cut("contains \"$w\", which you blocked", 500)]; break; }
+        if ($status !== 'spam' && setting('spam_level') !== 'off') {
+            $agent = cut(mb_scrub((string)($_SERVER['HTTP_USER_AGENT'] ?? '')), 255);
+            $r = spam_check(['author' => $author, 'email' => $email, 'body' => $body, 'ip' => ip(), 'agent' => $agent], $p, (bool)$known);
+            if ($r['spam']) $status = 'spam'; elseif ($r['hold']) $status = 'pending';
+            $sp = ['score' => $r['score'], 'why' => $r['why'], 'akismet' => $r['akismet'], 'agent' => $r['akismet'] === '' ? '' : $agent]; // Akismet wants the browser again when it was wrong
+        }
+    }
+    $id = insert('comments', ['post_id' => $p['id'], 'user_id' => $u['id'] ?? null, 'author' => $author, 'email' => $email, 'body' => $body, 'status' => $status, 'ip' => ip(), 'created_at' => now(), 'browser' => $browser ?? ''] + ($sp ?? []));
     if (!$u) setcookie('imns_reader', $seen, ['expires' => time() + 31536000, 'path' => base() . '/', 'httponly' => true, 'samesite' => 'Lax', 'secure' => is_https()]);
     if (!$u && $status !== 'spam' && post('follow') === '1' && $email !== '' && follow_on()) follow_ask((int)$p['id'], $email);
     mail_new_comment(['id' => $id, 'user_id' => $u['id'] ?? null, 'author' => $author, 'body' => $body, 'status' => $status], $p); comments_approved([$id]);
