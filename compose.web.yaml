@@ -1,4 +1,5 @@
-# The built-in web server, with automatic HTTPS. setup.sh turns this on when you pick your own domain.
+# The built-in web server, with automatic HTTPS. setup.sh turns this on
+# when you pick your own domain.
 services:
   web:
     image: docker.io/library/caddy:2-alpine

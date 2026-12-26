@@ -54,12 +54,13 @@ GitHub runs `.github/workflows/checks.yml` on every push: syntax, then `setup.sh
 - Menu bar styles are `MENU_STYLES` in `settings.php` plus the `.m-...` rules in `style.css`. The links sit in `.ml`, which slides and fades on phones.
 - Every file starts with a line that says what it is for. PHP, scripts and styles also carry the two license details, as in `lib.php` and `site.js`.
 - Every larger function has a short comment above it: what it does, and why where that is not obvious. Keep comments true when the code changes.
+- Lines are at most 80 characters. PHP is indented by 4 spaces, scripts and styles by 2. Exceptions: `hljs/`, `qrcode.js`, Markdown, and `disable_functions` in `php/php.ini`, which has to stay on one line.
 - New screens reuse `box()`, `form()`, `field()` and the classes `.cat`, `.head`, `.a1`, `.a2`, `.btn`.
 - Everything has to work in light, dark and every color scheme. Use the CSS variables.
 
 ## Known issues
 
-- `admin.php` is large and many lines are very long.
+- `admin.php` is large.
 
 ## Direction
 

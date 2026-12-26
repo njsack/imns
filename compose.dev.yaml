@@ -1,4 +1,5 @@
-# Only a database, for working on IMNS itself. It forgets everything when it stops. See CLAUDE.md.
+# Only a database, for working on IMNS itself. It forgets everything when
+# it stops. See CLAUDE.md.
 name: imns-dev
 
 services:
