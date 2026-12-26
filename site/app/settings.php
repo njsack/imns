@@ -31,8 +31,8 @@ function setting_groups(): array {
         'snow' => ['check', 'Snow', '0', 'Falls across the whole site, but not in the control panel or for readers whose device asks for less movement.', 'Let it snow'],
     ]],
     'menu' => ['Menu bar look', [ // shown on the Menu bar page, above the links
-        'menu_style' => ['menu', 'Style', 'classic', 'All of them follow your color scheme. On phones the links stay on one row that slides sideways.', MENU_STYLES],
-        'menu_sticky' => ['bool', 'Keep it in view while scrolling', '0', 'It stays at the top of the screen, on phones too.'],
+        'menu_style' => ['menu', 'Style', 'classic', 'For your blog and the tabs of this control panel. All of them follow your color scheme. On phones the links stay on one row that slides sideways.', MENU_STYLES],
+        'menu_sticky' => ['bool', 'Keep it in view while scrolling', '0', 'It stays at the top of the screen, on phones too. The control panel always does this.'],
         'menu_search' => ['bool', 'Put the search box in the menu', '0', 'Instead of the one in the box below it. Phones keep that one, where there is more room.'],
     ]],
     'pages' => ['Front page and posts', [
